@@ -15,12 +15,15 @@ public:
 private:
     std::unordered_map<std::string, std::string> fnReturnTypes_;
     std::unordered_map<std::string, const ClassDecl*> classes_;
+    std::unordered_map<std::string, std::string> typeAliases_;
     std::string currentClass_;
     std::unordered_set<std::string> currentClassMethods_;
     std::string currentReturnOType_;
     size_t tempCounter_ = 0;
 
+    std::string resolveType(const std::string& oType) const;
     std::string mapType(const std::string& oType) const;
+    std::string mapTypeChecked(const std::string& oType, int line) const;
     std::string cppToOType(const std::string& cppType) const;
     std::string inferOType(const Expr* expr,
                            const std::unordered_map<std::string, std::string>& oEnv) const;
@@ -31,7 +34,7 @@ private:
     std::string inferBlockReturnType(const BlockStmt* block,
                                      const std::unordered_map<std::string, std::string>& env) const;
 
-    void emitPreamble(std::ostringstream& out) const;
+    void emitPreamble(std::ostringstream& out, bool withDb) const;
     void emitClassForwardDecls(std::ostringstream& out, const Program& program) const;
     void emitClass(std::ostringstream& out, const ClassDecl& cls);
     void emitFunctionDecl(std::ostringstream& out, const FunctionDecl& fn) const;

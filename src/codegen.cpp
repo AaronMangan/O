@@ -25,7 +25,22 @@ std::string CodeGenerator::escapeCppString(const std::string& s) {
     return out;
 }
 
-std::string CodeGenerator::mapType(const std::string& oType) const {
+std::string CodeGenerator::resolveType(const std::string& oType) const {
+    std::string cur = oType;
+    std::unordered_set<std::string> seen;
+    while (!cur.empty()) {
+        auto it = typeAliases_.find(cur);
+        if (it == typeAliases_.end()) break;
+        if (!seen.insert(cur).second) {
+            throw std::runtime_error("Cyclic type alias detected involving '" + cur + "'");
+        }
+        cur = it->second;
+    }
+    return cur;
+}
+
+std::string CodeGenerator::mapType(const std::string& rawType) const {
+    std::string oType = resolveType(rawType);
     if (oType.empty()) return "auto";
     if (oType == "int" || oType == "integer") return "long long";
     if (oType == "float" || oType == "double") return "double";
@@ -39,6 +54,21 @@ std::string CodeGenerator::mapType(const std::string& oType) const {
     if (oType == "void") return "void";
     if (classes_.count(oType)) return "std::shared_ptr<o_cls_" + oType + ">";
     return oType;
+}
+
+std::string CodeGenerator::mapTypeChecked(const std::string& rawType, int line) const {
+    if (rawType.empty()) return "auto";
+    std::string oType = resolveType(rawType);
+    if (oType == "int" || oType == "integer" || oType == "float" || oType == "double" ||
+        oType == "string" || oType == "bool" || oType == "boolean" || oType == "array" ||
+        oType == "object" || oType == "void" ||
+        ((oType == "self" || oType == "this") && !currentClass_.empty()) ||
+        classes_.count(oType)) {
+        return mapType(oType);
+    }
+    std::ostringstream err;
+    err << "Type error at line " << line << ": unknown type '" << rawType << "'";
+    throw std::runtime_error(err.str());
 }
 
 std::string CodeGenerator::cppToOType(const std::string& cppType) const {
@@ -64,8 +94,10 @@ std::string CodeGenerator::inferOType(
     return cppToOType(inferExprType(expr, env));
 }
 
-void CodeGenerator::checkAssignable(const std::string& expected, const std::string& actual,
+void CodeGenerator::checkAssignable(const std::string& rawExpected, const std::string& rawActual,
                                     int line, const std::string& context) const {
+    std::string expected = resolveType(rawExpected);
+    std::string actual = resolveType(rawActual);
     if (expected.empty() || expected == "any" || actual.empty() || actual == "any") return;
     if (expected == actual) return;
     if (expected == "float" && actual == "integer") return;
@@ -115,6 +147,21 @@ std::string CodeGenerator::inferExprType(
     }
     if (auto* c = dynamic_cast<const CallExpr*>(expr)) {
         if (auto* fnVar = dynamic_cast<const VarExpr*>(c->callee.get())) {
+            if (fnVar->name == "o_db_connect" || fnVar->name == "o_db_execute" ||
+                fnVar->name == "o_db_last_insert_id" ||
+                fnVar->name == "o_math_floor" || fnVar->name == "o_math_ceil" ||
+                fnVar->name == "o_math_round" || fnVar->name == "o_math_mod") {
+                return "long long";
+            }
+            if (fnVar->name == "o_math_sqrt" || fnVar->name == "o_math_pow" ||
+                fnVar->name == "o_math_sin" || fnVar->name == "o_math_cos" ||
+                fnVar->name == "o_math_tan" || fnVar->name == "o_math_log" ||
+                fnVar->name == "o_math_exp") {
+                return "double";
+            }
+            if (fnVar->name == "o_db_close") return "void";
+            if (fnVar->name == "o_db_query") return "OArrayPtr";
+            if (fnVar->name == "o_db_last_error" || fnVar->name == "o_db_bind") return "std::string";
             auto it = fnReturnTypes_.find(fnVar->name);
             if (it != fnReturnTypes_.end()) return it->second;
         }
@@ -204,9 +251,10 @@ std::string CodeGenerator::inferBlockReturnType(
     return "void";
 }
 
-void CodeGenerator::emitPreamble(std::ostringstream& out) const {
+void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
     out << "#include <chrono>\n"
-    << "#include <cstdio>\n"
+        << "#include <cmath>\n"
+        << "#include <cstdio>\n"
         << "#include <iostream>\n"
         << "#include <memory>\n"
         << "#include <optional>\n"
@@ -216,9 +264,23 @@ void CodeGenerator::emitPreamble(std::ostringstream& out) const {
         << "#include <string>\n"
         << "#include <thread>\n"
         << "#include <type_traits>\n"
+        << "#include <unordered_map>\n"
         << "#include <variant>\n"
-        << "#include <vector>\n\n"
-        << "namespace {\n\n"
+        << "#include <vector>\n\n";
+
+    if (withDb) {
+        out << "#ifdef O_HAS_SQLITE\n"
+            << "#include <sqlite3.h>\n"
+            << "#endif\n"
+            << "#ifdef O_HAS_MYSQL\n"
+            << "#include <mysql.h>\n"
+            << "#endif\n"
+            << "#ifdef O_HAS_POSTGRES\n"
+            << "#include <libpq-fe.h>\n"
+            << "#endif\n\n";
+    }
+
+    out << "namespace {\n\n"
         << "struct OArray;\n"
         << "using OArrayPtr = std::shared_ptr<OArray>;\n"
         << "using OValue = std::variant<std::nullptr_t, long long, double, bool, std::string, OArrayPtr>;\n\n"
@@ -541,7 +603,289 @@ void CodeGenerator::emitPreamble(std::ostringstream& out) const {
         << "inline bool o_cast_bool(const OValue& v) {\n"
         << "    return std::visit([](const auto& val) -> bool { return o_cast_bool(val); }, v);\n"
         << "}\n\n"
-        << "} // namespace\n\n";
+        << "inline double o_math_sqrt(double x) { return std::sqrt(x); }\n"
+        << "inline double o_math_pow(double a, double b) { return std::pow(a, b); }\n"
+        << "inline long long o_math_floor(double x) { return static_cast<long long>(std::floor(x)); }\n"
+        << "inline long long o_math_ceil(double x) { return static_cast<long long>(std::ceil(x)); }\n"
+        << "inline long long o_math_round(double x) { return static_cast<long long>(std::llround(x)); }\n"
+        << "inline double o_math_sin(double x) { return std::sin(x); }\n"
+        << "inline double o_math_cos(double x) { return std::cos(x); }\n"
+        << "inline double o_math_tan(double x) { return std::tan(x); }\n"
+        << "inline double o_math_log(double x) { return std::log(x); }\n"
+        << "inline double o_math_exp(double x) { return std::exp(x); }\n"
+        << "inline long long o_math_mod(long long a, long long b) { return b == 0 ? 0LL : (a % b); }\n\n";
+
+    if (withDb) {
+        out << "struct ODbConn {\n"
+            << "    std::string driver;\n"
+            << "    std::string lastError;\n"
+            << "    long long lastInsertId = 0;\n"
+            << "#ifdef O_HAS_SQLITE\n"
+            << "    sqlite3* sqlite = nullptr;\n"
+            << "#endif\n"
+            << "#ifdef O_HAS_MYSQL\n"
+            << "    MYSQL* mysql = nullptr;\n"
+            << "#endif\n"
+            << "#ifdef O_HAS_POSTGRES\n"
+            << "    PGconn* pg = nullptr;\n"
+            << "#endif\n"
+            << "};\n\n"
+            << "inline std::unordered_map<long long, ODbConn>& o_db_registry() {\n"
+            << "    static std::unordered_map<long long, ODbConn> reg;\n"
+            << "    return reg;\n"
+            << "}\n"
+            << "inline std::string& o_db_global_error() {\n"
+            << "    static std::string err;\n"
+            << "    return err;\n"
+            << "}\n"
+            << "inline long long& o_db_next_id() {\n"
+            << "    static long long nextId = 1;\n"
+            << "    return nextId;\n"
+            << "}\n\n"
+            << "inline std::string o_sql_escape_val(const OValue& v) {\n"
+            << "    return std::visit([](const auto& val) -> std::string {\n"
+            << "        using V = std::decay_t<decltype(val)>;\n"
+            << "        if constexpr (std::is_same_v<V, std::nullptr_t>) return \"NULL\";\n"
+            << "        else if constexpr (std::is_same_v<V, bool>) return val ? \"1\" : \"0\";\n"
+            << "        else if constexpr (std::is_same_v<V, long long>) return std::to_string(val);\n"
+            << "        else if constexpr (std::is_same_v<V, double>) { std::ostringstream ss; ss << val; return ss.str(); }\n"
+            << "        else if constexpr (std::is_same_v<V, std::string>) {\n"
+            << "            std::string out = \"'\";\n"
+            << "            for (char c : val) {\n"
+            << "                if (c == '\\'') out += \"''\";\n"
+            << "                else if (c == '\\\\') out += \"\\\\\\\\\";\n"
+            << "                else if (c == '\\0') out += \"\\\\0\";\n"
+            << "                else out.push_back(c);\n"
+            << "            }\n"
+            << "            out.push_back('\\'');\n"
+            << "            return out;\n"
+            << "        } else {\n"
+            << "            return \"NULL\";\n"
+            << "        }\n"
+            << "    }, v);\n"
+            << "}\n\n"
+            << "inline std::string o_db_bind(const std::string& sql, const OArrayPtr& params) {\n"
+            << "    if (!params) return sql;\n"
+            << "    std::string out;\n"
+            << "    size_t pIdx = 0;\n"
+            << "    bool inSingle = false, inDouble = false;\n"
+            << "    for (size_t i = 0; i < sql.size(); ++i) {\n"
+            << "        char c = sql[i];\n"
+            << "        if (c == '\\'' && !inDouble) { inSingle = !inSingle; out.push_back(c); }\n"
+            << "        else if (c == '\"' && !inSingle) { inDouble = !inDouble; out.push_back(c); }\n"
+            << "        else if (c == '?' && !inSingle && !inDouble && pIdx < params->items.size()) {\n"
+            << "            out += o_sql_escape_val(params->items[pIdx++]);\n"
+            << "        } else { out.push_back(c); }\n"
+            << "    }\n"
+            << "    return out;\n"
+            << "}\n\n"
+            << "inline long long o_db_connect(const std::string& driver, const std::string& host,\n"
+            << "                              long long port, const std::string& database,\n"
+            << "                              const std::string& user, const std::string& password) {\n"
+            << "    ODbConn conn;\n"
+            << "    conn.driver = driver;\n"
+            << "    if (driver == \"sqlite\" || driver == \"sqlite3\") {\n"
+            << "#ifdef O_HAS_SQLITE\n"
+            << "        if (sqlite3_open(database.c_str(), &conn.sqlite) != SQLITE_OK) {\n"
+            << "            o_db_global_error() = conn.sqlite ? sqlite3_errmsg(conn.sqlite) : \"Failed to open SQLite\";\n"
+            << "            if (conn.sqlite) sqlite3_close(conn.sqlite);\n"
+            << "            return -1;\n"
+            << "        }\n"
+            << "#else\n"
+            << "        (void)host; (void)port; (void)database; (void)user; (void)password;\n"
+            << "        o_db_global_error() = \"SQLite support not linked (compile with -lsqlite3)\";\n"
+            << "        return -1;\n"
+            << "#endif\n"
+            << "    } else if (driver == \"mysql\") {\n"
+            << "#ifdef O_HAS_MYSQL\n"
+            << "        conn.mysql = mysql_init(nullptr);\n"
+            << "        if (!conn.mysql) { o_db_global_error() = \"mysql_init failed\"; return -1; }\n"
+            << "        unsigned int p = port > 0 ? static_cast<unsigned int>(port) : 3306U;\n"
+            << "        if (!mysql_real_connect(conn.mysql, host.c_str(), user.c_str(), password.c_str(),\n"
+            << "                                database.empty() ? nullptr : database.c_str(), p, nullptr, 0)) {\n"
+            << "            o_db_global_error() = mysql_error(conn.mysql);\n"
+            << "            mysql_close(conn.mysql);\n"
+            << "            return -1;\n"
+            << "        }\n"
+            << "#else\n"
+            << "        (void)host; (void)port; (void)database; (void)user; (void)password;\n"
+            << "        o_db_global_error() = \"MySQL client library not found (install mysql-client: brew install mysql-client)\";\n"
+            << "        return -1;\n"
+            << "#endif\n"
+            << "    } else if (driver == \"postgres\" || driver == \"postgresql\") {\n"
+            << "#ifdef O_HAS_POSTGRES\n"
+            << "        std::ostringstream cs;\n"
+            << "        cs << \"host=\" << host << \" port=\" << (port > 0 ? port : 5432)\n"
+            << "           << \" dbname=\" << database << \" user=\" << user << \" password=\" << password;\n"
+            << "        conn.pg = PQconnectdb(cs.str().c_str());\n"
+            << "        if (PQstatus(conn.pg) != CONNECTION_OK) {\n"
+            << "            o_db_global_error() = PQerrorMessage(conn.pg);\n"
+            << "            PQfinish(conn.pg);\n"
+            << "            return -1;\n"
+            << "        }\n"
+            << "#else\n"
+            << "        (void)host; (void)port; (void)database; (void)user; (void)password;\n"
+            << "        o_db_global_error() = \"PostgreSQL client library not found (install libpq: brew install libpq)\";\n"
+            << "        return -1;\n"
+            << "#endif\n"
+            << "    } else {\n"
+            << "        o_db_global_error() = \"Unsupported SQL driver: \" + driver;\n"
+            << "        return -1;\n"
+            << "    }\n"
+            << "    long long id = o_db_next_id()++;\n"
+            << "    o_db_registry()[id] = std::move(conn);\n"
+            << "    return id;\n"
+            << "}\n\n"
+            << "inline void o_db_close(long long handle) {\n"
+            << "    auto it = o_db_registry().find(handle);\n"
+            << "    if (it == o_db_registry().end()) return;\n"
+            << "#ifdef O_HAS_SQLITE\n"
+            << "    if (it->second.sqlite) { sqlite3_close(it->second.sqlite); it->second.sqlite = nullptr; }\n"
+            << "#endif\n"
+            << "#ifdef O_HAS_MYSQL\n"
+            << "    if (it->second.mysql) { mysql_close(it->second.mysql); it->second.mysql = nullptr; }\n"
+            << "#endif\n"
+            << "#ifdef O_HAS_POSTGRES\n"
+            << "    if (it->second.pg) { PQfinish(it->second.pg); it->second.pg = nullptr; }\n"
+            << "#endif\n"
+            << "    o_db_registry().erase(it);\n"
+            << "}\n\n"
+            << "inline long long o_db_execute(long long handle, const std::string& sql) {\n"
+            << "    auto it = o_db_registry().find(handle);\n"
+            << "    if (it == o_db_registry().end()) throw std::runtime_error(\"Database not connected\");\n"
+            << "    ODbConn& conn = it->second;\n"
+            << "    if (conn.driver == \"sqlite\" || conn.driver == \"sqlite3\") {\n"
+            << "#ifdef O_HAS_SQLITE\n"
+            << "        char* errMsg = nullptr;\n"
+            << "        if (sqlite3_exec(conn.sqlite, sql.c_str(), nullptr, nullptr, &errMsg) != SQLITE_OK) {\n"
+            << "            conn.lastError = errMsg ? errMsg : \"SQLite error\";\n"
+            << "            if (errMsg) sqlite3_free(errMsg);\n"
+            << "            o_db_global_error() = conn.lastError;\n"
+            << "            throw std::runtime_error(conn.lastError);\n"
+            << "        }\n"
+            << "        conn.lastInsertId = sqlite3_last_insert_rowid(conn.sqlite);\n"
+            << "        return static_cast<long long>(sqlite3_changes(conn.sqlite));\n"
+            << "#endif\n"
+            << "    } else if (conn.driver == \"mysql\") {\n"
+            << "#ifdef O_HAS_MYSQL\n"
+            << "        if (mysql_query(conn.mysql, sql.c_str()) != 0) {\n"
+            << "            conn.lastError = mysql_error(conn.mysql);\n"
+            << "            o_db_global_error() = conn.lastError;\n"
+            << "            throw std::runtime_error(conn.lastError);\n"
+            << "        }\n"
+            << "        conn.lastInsertId = static_cast<long long>(mysql_insert_id(conn.mysql));\n"
+            << "        return static_cast<long long>(mysql_affected_rows(conn.mysql));\n"
+            << "#endif\n"
+            << "    } else if (conn.driver == \"postgres\" || conn.driver == \"postgresql\") {\n"
+            << "#ifdef O_HAS_POSTGRES\n"
+            << "        PGresult* res = PQexec(conn.pg, sql.c_str());\n"
+            << "        if (PQresultStatus(res) != PGRES_COMMAND_OK && PQresultStatus(res) != PGRES_TUPLES_OK) {\n"
+            << "            conn.lastError = PQerrorMessage(conn.pg);\n"
+            << "            PQclear(res);\n"
+            << "            o_db_global_error() = conn.lastError;\n"
+            << "            throw std::runtime_error(conn.lastError);\n"
+            << "        }\n"
+            << "        const char* tuples = PQcmdTuples(res);\n"
+            << "        long long affected = (tuples && *tuples) ? std::stoll(tuples) : 0LL;\n"
+            << "        PQclear(res);\n"
+            << "        return affected;\n"
+            << "#endif\n"
+            << "    }\n"
+            << "    (void)sql;\n"
+            << "    return 0LL;\n"
+            << "}\n\n"
+            << "inline OArrayPtr o_db_query(long long handle, const std::string& sql) {\n"
+            << "    auto it = o_db_registry().find(handle);\n"
+            << "    if (it == o_db_registry().end()) throw std::runtime_error(\"Database not connected\");\n"
+            << "    ODbConn& conn = it->second;\n"
+            << "    auto rows = std::make_shared<OArray>();\n"
+            << "    if (conn.driver == \"sqlite\" || conn.driver == \"sqlite3\") {\n"
+            << "#ifdef O_HAS_SQLITE\n"
+            << "        sqlite3_stmt* stmt = nullptr;\n"
+            << "        if (sqlite3_prepare_v2(conn.sqlite, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {\n"
+            << "            conn.lastError = sqlite3_errmsg(conn.sqlite);\n"
+            << "            o_db_global_error() = conn.lastError;\n"
+            << "            throw std::runtime_error(conn.lastError);\n"
+            << "        }\n"
+            << "        int cols = sqlite3_column_count(stmt);\n"
+            << "        while (sqlite3_step(stmt) == SQLITE_ROW) {\n"
+            << "            auto row = std::make_shared<OArray>();\n"
+            << "            for (int c = 0; c < cols; ++c) {\n"
+            << "                int t = sqlite3_column_type(stmt, c);\n"
+            << "                if (t == SQLITE_NULL) row->items.emplace_back(nullptr);\n"
+            << "                else if (t == SQLITE_INTEGER) row->items.emplace_back(static_cast<long long>(sqlite3_column_int64(stmt, c)));\n"
+            << "                else if (t == SQLITE_FLOAT) row->items.emplace_back(sqlite3_column_double(stmt, c));\n"
+            << "                else {\n"
+            << "                    const unsigned char* txt = sqlite3_column_text(stmt, c);\n"
+            << "                    row->items.emplace_back(txt ? std::string(reinterpret_cast<const char*>(txt)) : std::string(\"\"));\n"
+            << "                }\n"
+            << "            }\n"
+            << "            rows->items.emplace_back(row);\n"
+            << "        }\n"
+            << "        sqlite3_finalize(stmt);\n"
+            << "#endif\n"
+            << "    } else if (conn.driver == \"mysql\") {\n"
+            << "#ifdef O_HAS_MYSQL\n"
+            << "        if (mysql_query(conn.mysql, sql.c_str()) != 0) {\n"
+            << "            conn.lastError = mysql_error(conn.mysql);\n"
+            << "            o_db_global_error() = conn.lastError;\n"
+            << "            throw std::runtime_error(conn.lastError);\n"
+            << "        }\n"
+            << "        MYSQL_RES* res = mysql_store_result(conn.mysql);\n"
+            << "        if (res) {\n"
+            << "            unsigned int cols = mysql_num_fields(res);\n"
+            << "            MYSQL_ROW mrow;\n"
+            << "            while ((mrow = mysql_fetch_row(res))) {\n"
+            << "                unsigned long* lens = mysql_fetch_lengths(res);\n"
+            << "                auto row = std::make_shared<OArray>();\n"
+            << "                for (unsigned int c = 0; c < cols; ++c) {\n"
+            << "                    if (!mrow[c]) row->items.emplace_back(nullptr);\n"
+            << "                    else row->items.emplace_back(std::string(mrow[c], lens[c]));\n"
+            << "                }\n"
+            << "                rows->items.emplace_back(row);\n"
+            << "            }\n"
+            << "            mysql_free_result(res);\n"
+            << "        }\n"
+            << "#endif\n"
+            << "    } else if (conn.driver == \"postgres\" || conn.driver == \"postgresql\") {\n"
+            << "#ifdef O_HAS_POSTGRES\n"
+            << "        PGresult* res = PQexec(conn.pg, sql.c_str());\n"
+            << "        if (PQresultStatus(res) != PGRES_TUPLES_OK) {\n"
+            << "            conn.lastError = PQerrorMessage(conn.pg);\n"
+            << "            PQclear(res);\n"
+            << "            o_db_global_error() = conn.lastError;\n"
+            << "            throw std::runtime_error(conn.lastError);\n"
+            << "        }\n"
+            << "        int nRows = PQntuples(res);\n"
+            << "        int nCols = PQnfields(res);\n"
+            << "        for (int r = 0; r < nRows; ++r) {\n"
+            << "            auto row = std::make_shared<OArray>();\n"
+            << "            for (int c = 0; c < nCols; ++c) {\n"
+            << "                if (PQgetisnull(res, r, c)) row->items.emplace_back(nullptr);\n"
+            << "                else row->items.emplace_back(std::string(PQgetvalue(res, r, c)));\n"
+            << "            }\n"
+            << "            rows->items.emplace_back(row);\n"
+            << "        }\n"
+            << "        PQclear(res);\n"
+            << "#endif\n"
+            << "    }\n"
+            << "    (void)sql;\n"
+            << "    return rows;\n"
+            << "}\n\n"
+            << "inline long long o_db_last_insert_id(long long handle) {\n"
+            << "    auto it = o_db_registry().find(handle);\n"
+            << "    return (it != o_db_registry().end()) ? it->second.lastInsertId : 0LL;\n"
+            << "}\n\n"
+            << "inline std::string o_db_last_error(long long handle) {\n"
+            << "    auto it = o_db_registry().find(handle);\n"
+            << "    if (it != o_db_registry().end() && !it->second.lastError.empty()) {\n"
+            << "        return it->second.lastError;\n"
+            << "    }\n"
+            << "    return o_db_global_error();\n"
+            << "}\n\n";
+    }
+
+    out << "} // namespace\n\n";
 }
 
 void CodeGenerator::emitClassForwardDecls(std::ostringstream& out, const Program& program) const {
@@ -745,13 +1089,15 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
                              std::unordered_map<std::string, std::string>& env) {
     if (auto* vd = dynamic_cast<const VarDeclStmt*>(stmt)) {
         if (!vd->typeName.empty()) {
+            mapTypeChecked(vd->typeName, vd->line);
             checkAssignable(vd->typeName, inferOType(vd->initializer.get(), env),
                             vd->line, "variable '" + vd->name + "'");
         }
+        std::string resolved = resolveType(vd->typeName);
         std::string cType = vd->typeName.empty()
                                 ? inferExprType(vd->initializer.get(), env)
-                                : mapType(vd->typeName);
-        if (vd->typeName == "object") {
+                                : mapType(resolved);
+        if (resolved == "object") {
             cType = inferExprType(vd->initializer.get(), env);
         }
         if (cType == "std::nullptr_t") {
@@ -1045,7 +1391,9 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
     if (auto* c = dynamic_cast<const CallExpr*>(expr)) {
         std::ostringstream ss;
         if (auto* fnVar = dynamic_cast<const VarExpr*>(c->callee.get())) {
-            if (!currentClass_.empty() && currentClassMethods_.count(fnVar->name)) {
+            if (fnVar->name.rfind("o_db_", 0) == 0 || fnVar->name.rfind("o_math_", 0) == 0) {
+                ss << fnVar->name;
+            } else if (!currentClass_.empty() && currentClassMethods_.count(fnVar->name)) {
                 ss << fnVar->name;
             } else {
                 ss << "o_fn_" << fnVar->name;
@@ -1117,9 +1465,13 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
 
 std::string CodeGenerator::generate(const Program& program) {
     classes_.clear();
+    typeAliases_.clear();
     fnReturnTypes_.clear();
     tempCounter_ = 0;
 
+    for (const auto& ta : program.typeAliases) {
+        typeAliases_[ta.name] = ta.targetType;
+    }
     for (const auto& cls : program.classes) {
         classes_[cls.name] = &cls;
     }
@@ -1129,11 +1481,11 @@ std::string CodeGenerator::generate(const Program& program) {
         for (const auto& fn : program.functions) {
             std::unordered_map<std::string, std::string> env;
             for (const auto& p : fn.params) {
-                env[p.name] = p.typeName.empty() ? "std::string" : mapType(p.typeName);
+                env[p.name] = p.typeName.empty() ? "std::string" : mapTypeChecked(p.typeName, fn.line);
             }
             std::string ret = fn.returnType.empty()
                                   ? inferBlockReturnType(fn.body.get(), env)
-                                  : mapType(fn.returnType);
+                                  : mapTypeChecked(fn.returnType, fn.line);
             auto it = fnReturnTypes_.find(fn.name);
             if (it == fnReturnTypes_.end() || it->second != ret) {
                 fnReturnTypes_[fn.name] = ret;
@@ -1144,7 +1496,8 @@ std::string CodeGenerator::generate(const Program& program) {
     }
 
     std::ostringstream out;
-    emitPreamble(out);
+    bool withDb = classes_.count("Database") > 0;
+    emitPreamble(out, withDb);
     emitClassForwardDecls(out, program);
 
     for (const auto& fn : program.functions) {

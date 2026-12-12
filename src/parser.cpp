@@ -86,6 +86,19 @@ Program Parser::parseProgram() {
             const Token& pathTok = expect(TokenType::STRING_LIT, "Expected file path string after 'include'");
             expect(TokenType::SEMICOLON, "Expected ';' after include statement");
             prog.includes.push_back(pathTok.lexeme);
+        } else if (match(TokenType::KW_TYPE)) {
+            const Token& nameTok = expect(TokenType::IDENT, "Expected type alias name after 'type'");
+            expect(TokenType::OP_ASSIGN, "Expected '=' after type alias name");
+            TypeAliasDecl ta;
+            ta.name = nameTok.lexeme;
+            ta.line = nameTok.line;
+            if (isBuiltinTypeToken(peek().type)) {
+                ta.targetType = canonicalTypeFromToken(advance());
+            } else {
+                ta.targetType = expect(TokenType::IDENT, "Expected target type name").lexeme;
+            }
+            expect(TokenType::SEMICOLON, "Expected ';' after type alias declaration");
+            prog.typeAliases.push_back(std::move(ta));
         } else if (match(TokenType::KW_FUNCTION)) {
             prog.functions.push_back(parseFunction());
         } else if (match(TokenType::KW_CLASS)) {
@@ -796,6 +809,36 @@ ExprPtr Parser::parseInterpString(const Token& tok) {
                 while (j < raw.size() &&
                        (std::isalnum(static_cast<unsigned char>(raw[j])) || raw[j] == '_')) {
                     ++j;
+                }
+                // Support chained .field / .method(...) / ->field / [idx] after @ident
+                while (j < raw.size()) {
+                    if (raw[j] == '.' && j + 1 < raw.size() &&
+                        (std::isalpha(static_cast<unsigned char>(raw[j + 1])) || raw[j + 1] == '_')) {
+                        ++j;
+                        while (j < raw.size() &&
+                               (std::isalnum(static_cast<unsigned char>(raw[j])) || raw[j] == '_')) {
+                            ++j;
+                        }
+                        if (j < raw.size() && raw[j] == '(') {
+                            int depth = 1;
+                            ++j;
+                            while (j < raw.size() && depth > 0) {
+                                if (raw[j] == '(') ++depth;
+                                else if (raw[j] == ')') --depth;
+                                ++j;
+                            }
+                        }
+                    } else if (raw[j] == '[' ) {
+                        int depth = 1;
+                        ++j;
+                        while (j < raw.size() && depth > 0) {
+                            if (raw[j] == '[') ++depth;
+                            else if (raw[j] == ']') --depth;
+                            ++j;
+                        }
+                    } else {
+                        break;
+                    }
                 }
                 node->parts.push_back({true, raw.substr(i + 1, j - (i + 1))});
                 i = j - 1;

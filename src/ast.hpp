@@ -205,8 +205,15 @@ struct ClassDecl {
     int line = 1;
 };
 
+struct TypeAliasDecl {
+    std::string name;
+    std::string targetType;
+    int line = 1;
+};
+
 struct Program {
     std::vector<std::string> includes;
+    std::vector<TypeAliasDecl> typeAliases;
     std::vector<ClassDecl> classes;
     std::vector<FunctionDecl> functions;
     std::vector<StmtPtr> topLevelStmts;

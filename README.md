@@ -90,3 +90,46 @@ Run the end-to-end test suite:
 ```bash
 make test
 ```
+
+## Database Connection Library (`lib/db.o`)
+
+Include [lib/db.o](./lib/db.o) to connect to **MySQL**, **SQLite**, or **PostgreSQL** databases:
+
+```o
+include "lib/db.o";
+
+function main() {
+    // MySQL (requires mysql-client installed, e.g. `brew install mysql-client`)
+    Database db = connectMySQL("127.0.0.1", 3306, "myapp", "root", "secret");
+
+    // Or SQLite (built-in on macOS/Linux):
+    // Database db = connectSQLite("app.db");
+
+    // Or PostgreSQL (requires libpq installed, e.g. `brew install libpq`):
+    // Database db = connectPostgres("127.0.0.1", 5432, "myapp", "postgres", "secret");
+
+    if (!db.isConnected()) {
+        print `DB Error: @db.getLastError()`;
+        return;
+    }
+
+    db.execute("CREATE TABLE IF NOT EXISTS users (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100))");
+    db.executeParams("INSERT INTO users (name) VALUES (?)", ["Aaron"]);
+    array rows = db.queryParams("SELECT id, name FROM users WHERE name = ?", ["Aaron"]);
+    print `Rows: @rows`;
+
+    db.close();
+}
+```
+
+## Math Standard Library (`lib/math.o`)
+
+Include [lib/math.o](./lib/math.o) for standard math constants and functions:
+
+- Constants: `pi()`, `e()`
+- Arithmetic & clamping: `abs(x)`, `absInt(x)`, `min(a, b)`, `max(a, b)`, `minInt(a, b)`, `maxInt(a, b)`, `clamp(val, lo, hi)`, `mod(a, b)`
+- Rounding: `floor(x)`, `ceil(x)`, `round(x)`
+- Powers & trig: `sqrt(x)`, `pow(base, exp)`, `sin(x)`, `cos(x)`, `tan(x)`, `log(x)`, `exp(x)`
+- Integer helpers: `factorial(n)`, `isEven(n)`, `isOdd(n)`, `gcd(a, b)`, `lcm(a, b)`
+
+

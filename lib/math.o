@@ -1,0 +1,142 @@
+/*
+ * O Standard Math Library
+ *
+ * Usage: include "lib/math.o";
+ */
+
+function pi() : float {
+    return 3.14159265358979323846;
+}
+
+function e() : float {
+    return 2.71828182845904523536;
+}
+
+function abs(float x) : float {
+    if (x < 0.0) {
+        return -x;
+    }
+    return x;
+}
+
+function absInt(integer x) : integer {
+    if (x < 0) {
+        return -x;
+    }
+    return x;
+}
+
+function min(float a, float b) : float {
+    if (a < b) {
+        return a;
+    }
+    return b;
+}
+
+function max(float a, float b) : float {
+    if (a > b) {
+        return a;
+    }
+    return b;
+}
+
+function minInt(integer a, integer b) : integer {
+    if (a < b) {
+        return a;
+    }
+    return b;
+}
+
+function maxInt(integer a, integer b) : integer {
+    if (a > b) {
+        return a;
+    }
+    return b;
+}
+
+function clamp(float val, float lo, float hi) : float {
+    if (val < lo) {
+        return lo;
+    }
+    if (val > hi) {
+        return hi;
+    }
+    return val;
+}
+
+function mod(integer a, integer b) : integer {
+    return o_math_mod(a, b);
+}
+
+function sqrt(float x) : float {
+    return o_math_sqrt(x);
+}
+
+function pow(float base, float exp) : float {
+    return o_math_pow(base, exp);
+}
+
+function floor(float x) : integer {
+    return o_math_floor(x);
+}
+
+function ceil(float x) : integer {
+    return o_math_ceil(x);
+}
+
+function round(float x) : integer {
+    return o_math_round(x);
+}
+
+function sin(float x) : float {
+    return o_math_sin(x);
+}
+
+function cos(float x) : float {
+    return o_math_cos(x);
+}
+
+function tan(float x) : float {
+    return o_math_tan(x);
+}
+
+function log(float x) : float {
+    return o_math_log(x);
+}
+
+function exp(float x) : float {
+    return o_math_exp(x);
+}
+
+function isEven(integer n) : boolean {
+    return o_math_mod(n, 2) == 0;
+}
+
+function isOdd(integer n) : boolean {
+    return o_math_mod(n, 2) != 0;
+}
+
+function factorial(integer n) : integer {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+function gcd(integer a, integer b) : integer {
+    set integer x = absInt(a);
+    set integer y = absInt(b);
+    while (y != 0) {
+        set integer t = o_math_mod(x, y);
+        x = y;
+        y = t;
+    }
+    return x;
+}
+
+function lcm(integer a, integer b) : integer {
+    if (a == 0 || b == 0) {
+        return 0;
+    }
+    return absInt((a / gcd(a, b)) * b);
+}

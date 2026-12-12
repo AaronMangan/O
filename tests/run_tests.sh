@@ -664,4 +664,105 @@ EOF
 out_chain="$("$TMP_DIR/chaining")"
 assert_eq "Aaron:56.35:discount already provided:Sent" "$out_chain" "chainable class methods"
 
+# 23. Test user-defined types (class types, type aliases, @obj.method() interpolation, unknown type error)
+cat > "$TMP_DIR/user_types.o" <<'EOF'
+include "examples/invoice.o";
+
+type UserId = integer;
+type CustomerInvoice = Invoice;
+
+function generateUserInvoice() : Invoice {
+    return new Invoice('Aaron', 56.35).addNotes("discount already provided").setStatus('Sent');
+}
+
+function printInvoiceSummary(CustomerInvoice inv, UserId uid) {
+    print `UID=@uid Name=@inv.getCustomerName() Status=@inv.getStatus()`;
+}
+
+function main() {
+    set Invoice userInvoice equals generateUserInvoice();
+    Invoice secondInvoice = new Invoice('Jasper', 10.0);
+    UserId id = 42;
+    printInvoiceSummary(userInvoice, id);
+    print secondInvoice.getCustomerName();
+}
+EOF
+
+"$OC" "$TMP_DIR/user_types.o" -c config.json -o "$TMP_DIR/user_types"
+out_utypes="$("$TMP_DIR/user_types")"
+assert_eq $'UID=42 Name=Aaron Status=Sent\nJasper' "$out_utypes" "user-defined class types and type aliases"
+
+cat > "$TMP_DIR/unknown_type.o" <<'EOF'
+function main() {
+    set MissingType x = 1;
+}
+EOF
+if "$OC" "$TMP_DIR/unknown_type.o" -c config.json -o "$TMP_DIR/unknown_type" 2>/dev/null; then
+    echo "FAIL [unknown type error]: expected compilation failure"
+    exit 1
+fi
+echo "PASS: unknown type rejected at compile time"
+
+# 24. Test Database Connection library (SQLite end-to-end + MySQL/Postgres driver diagnostics)
+cat > "$TMP_DIR/db_test.o" <<EOF
+include "$(pwd)/lib/db.o";
+
+function main() {
+    Database db = connectSQLite(":memory:");
+    print db.isConnected();
+
+    db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, age INTEGER)");
+    db.beginTransaction();
+    db.executeParams("INSERT INTO users (name, age) VALUES (?, ?)", ["Aaron", 28]);
+    db.executeParams("INSERT INTO users (name, age) VALUES (?, ?)", ["Jasper's", 31]);
+    db.commit();
+
+    print db.lastInsertId();
+
+    array rows = db.queryParams("SELECT id, name, age FROM users WHERE age >= ? ORDER BY id", [28]);
+    print rows.length();
+    print \`rows=@rows\`;
+
+    db.close();
+    print db.isConnected();
+
+    Database mysqlDb = connectMySQL("127.0.0.1", 3306, "app", "root", "");
+    print mysqlDb.isConnected();
+}
+EOF
+
+"$OC" "$TMP_DIR/db_test.o" -c config.json -o "$TMP_DIR/db_test"
+out_db="$("$TMP_DIR/db_test")"
+expected_db=$'true\n2\n2\nrows=[[1,"Aaron",28],[2,"Jasper\'s",31]]\nfalse\nfalse'
+assert_eq "$expected_db" "$out_db" "database connection library (SQLite + MySQL driver)"
+
+# 25. Test Math Standard Library (lib/math.o)
+cat > "$TMP_DIR/math_test.o" <<EOF
+include "$(pwd)/lib/math.o";
+
+function main() {
+    print abs(-4.5);
+    print absInt(-9);
+    print min(3.5, 1.2);
+    print max(3.5, 1.2);
+    print clamp(15.0, 0.0, 10.0);
+    print mod(17, 5);
+    print sqrt(16.0);
+    print pow(2.0, 8.0);
+    print floor(3.9);
+    print ceil(3.1);
+    print round(3.6);
+    print isEven(4);
+    print isOdd(5);
+    print gcd(48, 18);
+    print lcm(12, 18);
+    print factorial(5);
+}
+EOF
+
+"$OC" "$TMP_DIR/math_test.o" -c config.json -o "$TMP_DIR/math_test"
+out_math="$("$TMP_DIR/math_test")"
+expected_math=$'4.5\n9\n1.2\n3.5\n10\n2\n4\n256\n3\n4\n4\ntrue\ntrue\n6\n36\n120'
+assert_eq "$expected_math" "$out_math" "math standard library (lib/math.o)"
+
 echo "All tests passed!"

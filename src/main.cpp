@@ -48,6 +48,7 @@ void loadProgramWithIncludes(const fs::path& filePath,
         loadProgramWithIncludes(incPath, config, visited, merged);
     }
 
+    for (auto& ta : part.typeAliases) merged.typeAliases.push_back(std::move(ta));
     for (auto& cls : part.classes) merged.classes.push_back(std::move(cls));
     for (auto& fn : part.functions) merged.functions.push_back(std::move(fn));
     for (auto& st : part.topLevelStmts) merged.topLevelStmts.push_back(std::move(st));
@@ -186,8 +187,25 @@ int main(int argc, char** argv) {
             if (*cxx) compiler = cxx;
         }
 
+        std::string extraFlags;
+        if (cppCode.find("o_db_connect") != std::string::npos) {
+            extraFlags += " -DO_HAS_SQLITE -lsqlite3";
+            if (fs::exists("/opt/homebrew/opt/mysql-client/include/mysql/mysql.h")) {
+                extraFlags += " -DO_HAS_MYSQL -I/opt/homebrew/opt/mysql-client/include/mysql -L/opt/homebrew/opt/mysql-client/lib -lmysqlclient";
+            } else if (fs::exists("/opt/homebrew/include/mysql/mysql.h")) {
+                extraFlags += " -DO_HAS_MYSQL -I/opt/homebrew/include/mysql -L/opt/homebrew/lib -lmysqlclient";
+            } else if (fs::exists("/usr/include/mysql/mysql.h")) {
+                extraFlags += " -DO_HAS_MYSQL -I/usr/include/mysql -lmysqlclient";
+            }
+            if (fs::exists("/opt/homebrew/opt/libpq/include/libpq-fe.h")) {
+                extraFlags += " -DO_HAS_POSTGRES -I/opt/homebrew/opt/libpq/include -L/opt/homebrew/opt/libpq/lib -lpq";
+            } else if (fs::exists("/usr/include/postgresql/libpq-fe.h")) {
+                extraFlags += " -DO_HAS_POSTGRES -I/usr/include/postgresql -lpq";
+            }
+        }
+
         std::string cmd = compiler + " -std=c++17 -O2 -Wno-parentheses-equality " +
-                          shellQuote(tempCpp.string()) + " -o " + shellQuote(outputPath);
+                          shellQuote(tempCpp.string()) + " -o " + shellQuote(outputPath) + extraFlags;
         if (verbose) {
             std::cout << "[oc] " << cmd << "\n";
         }

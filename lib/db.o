@@ -1,0 +1,118 @@
+/*
+ * O Standard Database Connection Library
+ *
+ * Supports:
+ *  - MySQL / MariaDB ("mysql") via libmysqlclient
+ *  - SQLite3 ("sqlite") via libsqlite3
+ *  - PostgreSQL ("postgres") via libpq
+ */
+
+class Database {
+    public string driver = "";
+    public string host = "";
+    public integer port = 0;
+    public string database = "";
+    public string user = "";
+    private string password = "";
+    private integer handle = -1;
+    public boolean connected = false;
+    public string lastError = "";
+
+    function constructor(string driver, string host, integer port, string database, string user, string password) {
+        this.driver = driver;
+        this.host = host;
+        this.port = port;
+        this.database = database;
+        this.user = user;
+        this.password = password;
+        this.handle = -1;
+        this.connected = false;
+        this.lastError = "";
+    }
+
+    method self connect() {
+        this.handle = o_db_connect(this.driver, this.host, this.port, this.database, this.user, this.password);
+        if (this.handle < 0) {
+            this.connected = false;
+            this.lastError = o_db_last_error(-1);
+        } else {
+            this.connected = true;
+            this.lastError = "";
+        }
+        return this;
+    }
+
+    method void close() {
+        if (this.connected && this.handle >= 0) {
+            o_db_close(this.handle);
+        }
+        this.handle = -1;
+        this.connected = false;
+    }
+
+    method boolean isConnected() {
+        return this.connected;
+    }
+
+    method string getLastError() {
+        if (this.handle >= 0) {
+            string err = o_db_last_error(this.handle);
+            if (err != "") {
+                this.lastError = err;
+            }
+        }
+        return this.lastError;
+    }
+
+    method integer execute(string sql) {
+        return o_db_execute(this.handle, sql);
+    }
+
+    method integer executeParams(string sql, array params) {
+        string bound = o_db_bind(sql, params);
+        return o_db_execute(this.handle, bound);
+    }
+
+    method array query(string sql) {
+        return o_db_query(this.handle, sql);
+    }
+
+    method array queryParams(string sql, array params) {
+        string bound = o_db_bind(sql, params);
+        return o_db_query(this.handle, bound);
+    }
+
+    method integer lastInsertId() {
+        return o_db_last_insert_id(this.handle);
+    }
+
+    method self beginTransaction() {
+        o_db_execute(this.handle, "BEGIN");
+        return this;
+    }
+
+    method self commit() {
+        o_db_execute(this.handle, "COMMIT");
+        return this;
+    }
+
+    method self rollback() {
+        o_db_execute(this.handle, "ROLLBACK");
+        return this;
+    }
+}
+
+function connectMySQL(string host, integer port, string database, string user, string password) : Database {
+    set Database db = new Database("mysql", host, port, database, user, password);
+    return db.connect();
+}
+
+function connectSQLite(string path) : Database {
+    set Database db = new Database("sqlite", "", 0, path, "", "");
+    return db.connect();
+}
+
+function connectPostgres(string host, integer port, string database, string user, string password) : Database {
+    set Database db = new Database("postgres", host, port, database, user, password);
+    return db.connect();
+}
