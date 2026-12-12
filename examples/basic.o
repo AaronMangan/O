@@ -1,0 +1,92 @@
+/*
+ * O Language - Complete Feature Showcase
+ *
+ * Demonstrates:
+ *  - Line & block comments
+ *  - File inclusion (include)
+ *  - Strictly typed variables & config.json aliases
+ *  - Hard strings (") vs @-interpolated strings (' and `)
+ *  - Operators (+, -, *, /, ++, --, ? :, ??, comparisons)
+ *  - Conditionals (if / where, else / otherwise) & loops (while / until)
+ *  - Functions with inferred & explicit return types
+ *  - OOP classes, constructors, properties, and methods
+ *  - Heterogeneous arrays (.push, .length, indexing)
+ *  - wait (milliseconds) and input (interactive mode)
+ */
+
+include "./player.o";
+
+// Typed function with explicit return type
+func calculateScore(integer base, integer bonus) : integer {
+    return (base multiple 2) plus bonus;
+}
+
+// Function with @-interpolation
+procedure describePlayer(object p, integer score) {
+    say `Player: @{p.name}, Age: @{p.age}, Score: @score`;
+}
+
+// Recursive function
+function factorial(integer n) : integer {
+    if (n less than or equal 1) return 1;
+    return n * factorial(n minus 1);
+}
+
+function main(string mode) {
+    // 1. Strictly typed variables & aliases
+    integer level = 1;
+    set number lives = 3;
+    float multiplier = 1.5;
+    decimal bonusFactor = 2.0;
+    string title = "O Adventure";
+    text subtitle = 'v1.0';
+    boolean active = true;
+    flag debug = false;
+
+    print "=== " + title + " ===";
+    print 'Version: @subtitle (Active: @active, Debug: @debug)';
+    print "Hard literal: @title is NOT interpolated";
+
+    // 2. Heterogeneous array & methods
+    array starterGear = ["Wooden Sword", 10, true, 1.5];
+    starterGear.push("Health Potion");
+    starterGear[1] = 25;
+
+    // 3. OOP: instantiate Player from included ./player.o
+    object hero = new Player("Aaron", 28, starterGear);
+    integer score = calculateScore(50, 25);
+    describePlayer(hero, score);
+
+    output `Inventory (@{hero.getInventory().length()} items): @{hero.getInventory()}`;
+    say `Primary item: @{starterGear[0]}, Gold: @{starterGear[1]}`;
+
+    // 4. Operators: ternary (? :), nullish coalescing (??), and strict comparisons
+    set nickname = null;
+    string display = nickname ?? "Wanderer";
+    string rank = score greater than or equal 100 ? "Hero" : "Novice";
+    print `Alias: @display | Rank: @rank | Fact(5): @{factorial(5)}`;
+
+    // 5. Conditionals & loops with config.json aliases
+    where (level strictly is 1 && lives is not 0) {
+        level increment;
+        lives decrement;
+        print `Level up -> @level | Lives remaining -> @lives`;
+    } otherwise {
+        print "Game Over";
+    }
+
+    define ticks = 0;
+    until (ticks less than 3) {
+        ticks++;
+    }
+    print `Multiplier: @{multiplier * bonusFactor}, Ticks: @ticks`;
+
+    // 6. Pause execution (milliseconds)
+    wait 10;
+
+    // 7. Optional interactive input when run with: ./basic interactive
+    where (mode is "interactive") {
+        set command = ask "Enter a command: ";
+        print `You entered: @command`;
+    }
+}

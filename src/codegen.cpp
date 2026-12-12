@@ -1,0 +1,824 @@
+#include "codegen.hpp"
+
+#include <sstream>
+#include <stdexcept>
+
+namespace o {
+
+std::string CodeGenerator::indentStr(int indent) {
+    return std::string(static_cast<size_t>(indent) * 4, ' ');
+}
+
+std::string CodeGenerator::escapeCppString(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 4);
+    for (char c : s) {
+        switch (c) {
+            case '\\': out += "\\\\"; break;
+            case '"': out += "\\\""; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default: out.push_back(c); break;
+        }
+    }
+    return out;
+}
+
+std::string CodeGenerator::mapType(const std::string& oType) const {
+    if (oType.empty()) return "auto";
+    if (oType == "int" || oType == "integer") return "long long";
+    if (oType == "float" || oType == "double") return "double";
+    if (oType == "string") return "std::string";
+    if (oType == "bool" || oType == "boolean") return "bool";
+    if (oType == "array") return "OArrayPtr";
+    if (oType == "object") return "auto";
+    if (oType == "void") return "void";
+    if (classes_.count(oType)) return "std::shared_ptr<o_cls_" + oType + ">";
+    return oType;
+}
+
+std::string CodeGenerator::cppToOType(const std::string& cppType) const {
+    if (cppType == "long long" || cppType == "int") return "integer";
+    if (cppType == "double" || cppType == "float") return "float";
+    if (cppType == "std::string") return "string";
+    if (cppType == "bool") return "boolean";
+    if (cppType == "OArrayPtr") return "array";
+    if (cppType == "void") return "void";
+    if (cppType == "std::nullptr_t" || cppType == "std::optional<std::string>") return "null";
+    if (cppType == "OValue" || cppType == "auto") return "any";
+    const std::string prefix = "std::shared_ptr<o_cls_";
+    if (cppType.rfind(prefix, 0) == 0 && cppType.back() == '>') {
+        return cppType.substr(prefix.size(), cppType.size() - prefix.size() - 1);
+    }
+    return cppType;
+}
+
+std::string CodeGenerator::inferOType(
+    const Expr* expr, const std::unordered_map<std::string, std::string>& env) const {
+    if (dynamic_cast<const ArrayLitExpr*>(expr)) return "array";
+    if (dynamic_cast<const IndexExpr*>(expr)) return "any";
+    return cppToOType(inferExprType(expr, env));
+}
+
+void CodeGenerator::checkAssignable(const std::string& expected, const std::string& actual,
+                                    int line, const std::string& context) const {
+    if (expected.empty() || expected == "any" || actual.empty() || actual == "any") return;
+    if (expected == actual) return;
+    if (expected == "float" && actual == "integer") return;
+    if (expected == "object" && (classes_.count(actual) || actual == "null")) return;
+    if (classes_.count(expected) && actual == "null") return;
+    if (expected == "null") return;
+
+    std::ostringstream err;
+    err << "Type error at line " << line << " in " << context
+        << ": cannot assign value of type '" << actual
+        << "' to '" << expected << "'";
+    throw std::runtime_error(err.str());
+}
+
+std::string CodeGenerator::inferExprType(
+    const Expr* expr, const std::unordered_map<std::string, std::string>& env) const {
+    if (!expr) return "void";
+    if (dynamic_cast<const IntLitExpr*>(expr)) return "long long";
+    if (dynamic_cast<const FloatLitExpr*>(expr)) return "double";
+    if (dynamic_cast<const BoolLitExpr*>(expr)) return "bool";
+    if (dynamic_cast<const StringLitExpr*>(expr)) return "std::string";
+    if (dynamic_cast<const InterpStringExpr*>(expr)) return "std::string";
+    if (dynamic_cast<const InputExpr*>(expr)) return "std::string";
+    if (dynamic_cast<const ArrayLitExpr*>(expr)) return "OArrayPtr";
+    if (dynamic_cast<const IndexExpr*>(expr)) return "OValue";
+    if (dynamic_cast<const NullLitExpr*>(expr)) return "std::nullptr_t";
+    if (dynamic_cast<const ThisExpr*>(expr)) {
+        return currentClass_.empty() ? "void" : ("std::shared_ptr<o_cls_" + currentClass_ + ">");
+    }
+    if (auto* v = dynamic_cast<const VarExpr*>(expr)) {
+        auto it = env.find(v->name);
+        if (it != env.end()) return it->second;
+        return "auto";
+    }
+    if (auto* n = dynamic_cast<const NewExpr*>(expr)) {
+        return "std::shared_ptr<o_cls_" + n->className + ">";
+    }
+    if (auto* c = dynamic_cast<const CallExpr*>(expr)) {
+        if (auto* fnVar = dynamic_cast<const VarExpr*>(c->callee.get())) {
+            auto it = fnReturnTypes_.find(fnVar->name);
+            if (it != fnReturnTypes_.end()) return it->second;
+        }
+        return "auto";
+    }
+    if (auto* b = dynamic_cast<const BinaryExpr*>(expr)) {
+        if (b->op == TokenType::OP_EQ || b->op == TokenType::OP_NEQ ||
+            b->op == TokenType::OP_STRICT_EQ || b->op == TokenType::OP_STRICT_NEQ ||
+            b->op == TokenType::OP_LT || b->op == TokenType::OP_GT ||
+            b->op == TokenType::OP_LTE || b->op == TokenType::OP_GTE ||
+            b->op == TokenType::OP_AND || b->op == TokenType::OP_OR) {
+            return "bool";
+        }
+        std::string lt = inferExprType(b->left.get(), env);
+        std::string rt = inferExprType(b->right.get(), env);
+        if (b->op == TokenType::OP_PLUS && (lt == "std::string" || rt == "std::string")) {
+            return "std::string";
+        }
+        if (lt == "double" || rt == "double") return "double";
+        if (lt == "long long" && rt == "long long") return "long long";
+        return lt != "auto" ? lt : rt;
+    }
+    if (auto* t = dynamic_cast<const TernaryExpr*>(expr)) {
+        return inferExprType(t->thenExpr.get(), env);
+    }
+    if (auto* nc = dynamic_cast<const NullCoalesceExpr*>(expr)) {
+        return inferExprType(nc->right.get(), env);
+    }
+    return "auto";
+}
+
+std::string CodeGenerator::inferBlockReturnType(
+    const BlockStmt* block, const std::unordered_map<std::string, std::string>& env) const {
+    if (!block) return "void";
+    std::unordered_map<std::string, std::string> localEnv = env;
+    for (const auto& s : block->statements) {
+        if (auto* vd = dynamic_cast<const VarDeclStmt*>(s.get())) {
+            std::string t = vd->typeName.empty()
+                                ? inferExprType(vd->initializer.get(), localEnv)
+                                : mapType(vd->typeName);
+            localEnv[vd->name] = t;
+        } else if (auto* ret = dynamic_cast<const ReturnStmt*>(s.get())) {
+            if (ret->value) {
+                return inferExprType(ret->value.get(), localEnv);
+            }
+            return "void";
+        } else if (auto* ifs = dynamic_cast<const IfStmt*>(s.get())) {
+            if (auto* tb = dynamic_cast<const BlockStmt*>(ifs->thenBranch.get())) {
+                std::string t = inferBlockReturnType(tb, localEnv);
+                if (t != "void") return t;
+            } else if (auto* ret = dynamic_cast<const ReturnStmt*>(ifs->thenBranch.get())) {
+                if (ret->value) return inferExprType(ret->value.get(), localEnv);
+            }
+            if (auto* eb = dynamic_cast<const BlockStmt*>(ifs->elseBranch.get())) {
+                std::string t = inferBlockReturnType(eb, localEnv);
+                if (t != "void") return t;
+            } else if (auto* ret = dynamic_cast<const ReturnStmt*>(ifs->elseBranch.get())) {
+                if (ret->value) return inferExprType(ret->value.get(), localEnv);
+            }
+        } else if (auto* ws = dynamic_cast<const WhileStmt*>(s.get())) {
+            if (auto* wb = dynamic_cast<const BlockStmt*>(ws->body.get())) {
+                std::string t = inferBlockReturnType(wb, localEnv);
+                if (t != "void") return t;
+            }
+        } else if (auto* blk = dynamic_cast<const BlockStmt*>(s.get())) {
+            std::string t = inferBlockReturnType(blk, localEnv);
+            if (t != "void") return t;
+        }
+    }
+    return "void";
+}
+
+void CodeGenerator::emitPreamble(std::ostringstream& out) const {
+    out << "#include <chrono>\n"
+        << "#include <iostream>\n"
+        << "#include <memory>\n"
+        << "#include <optional>\n"
+        << "#include <sstream>\n"
+        << "#include <stdexcept>\n"
+        << "#include <string>\n"
+        << "#include <thread>\n"
+        << "#include <type_traits>\n"
+        << "#include <variant>\n"
+        << "#include <vector>\n\n"
+        << "namespace {\n\n"
+        << "struct OArray;\n"
+        << "using OArrayPtr = std::shared_ptr<OArray>;\n"
+        << "using OValue = std::variant<std::nullptr_t, long long, double, bool, std::string, OArrayPtr>;\n\n"
+        << "struct OArray {\n"
+        << "    std::vector<OValue> items;\n"
+        << "    void push(OValue v) { items.push_back(std::move(v)); }\n"
+        << "    long long length() const { return static_cast<long long>(items.size()); }\n"
+        << "    OValue& operator[](long long idx) {\n"
+        << "        if (idx < 0 || static_cast<size_t>(idx) >= items.size()) {\n"
+        << "            throw std::out_of_range(\"Array index out of bounds\");\n"
+        << "        }\n"
+        << "        return items[static_cast<size_t>(idx)];\n"
+        << "    }\n"
+        << "};\n\n"
+        << "inline std::string o_to_string(const std::string& v) { return v; }\n"
+        << "inline std::string o_to_string(const char* v) { return v ? std::string(v) : std::string(\"null\"); }\n"
+        << "inline std::string o_to_string(bool v) { return v ? \"true\" : \"false\"; }\n"
+        << "inline std::string o_to_string(std::nullptr_t) { return \"null\"; }\n"
+        << "inline std::string o_to_string(const OValue& v);\n"
+        << "inline std::string o_to_string(const OArrayPtr& arr) {\n"
+        << "    if (!arr) return \"null\";\n"
+        << "    std::string out = \"[\";\n"
+        << "    for (size_t i = 0; i < arr->items.size(); ++i) {\n"
+        << "        if (i > 0) out += \", \";\n"
+        << "        out += o_to_string(arr->items[i]);\n"
+        << "    }\n"
+        << "    out += \"]\";\n"
+        << "    return out;\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline std::string o_to_string(const std::optional<T>& v) {\n"
+        << "    return v.has_value() ? o_to_string(*v) : \"null\";\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline std::string o_to_string(const std::shared_ptr<T>& v) {\n"
+        << "    if (!v) return \"null\";\n"
+        << "    std::ostringstream ss; ss << v.get(); return ss.str();\n"
+        << "}\n"
+        << "template <typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> && !std::is_same_v<T, bool>>>\n"
+        << "inline std::string o_to_string(T v) {\n"
+        << "    std::ostringstream ss; ss << v; return ss.str();\n"
+        << "}\n"
+        << "inline std::string o_to_string(const OValue& v) {\n"
+        << "    return std::visit([](const auto& val) { return o_to_string(val); }, v);\n"
+        << "}\n\n"
+        << "template <typename... Args>\n"
+        << "inline OArrayPtr o_make_array(Args&&... args) {\n"
+        << "    auto arr = std::make_shared<OArray>();\n"
+        << "    (arr->items.emplace_back(OValue(std::forward<Args>(args))), ...);\n"
+        << "    return arr;\n"
+        << "}\n\n"
+        << "template <typename T>\n"
+        << "inline void o_print(const T& v) {\n"
+        << "    std::cout << o_to_string(v) << \"\\n\";\n"
+        << "}\n\n"
+        << "template <typename T>\n"
+        << "inline void o_wait(T ms) {\n"
+        << "    if (ms > 0) {\n"
+        << "        std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<long long>(ms)));\n"
+        << "    }\n"
+        << "}\n\n"
+        << "inline std::string o_input() {\n"
+        << "    std::string line;\n"
+        << "    std::getline(std::cin, line);\n"
+        << "    return line;\n"
+        << "}\n\n"
+        << "template <typename T>\n"
+        << "inline std::string o_input(const T& prompt) {\n"
+        << "    std::cout << o_to_string(prompt) << std::flush;\n"
+        << "    std::string line;\n"
+        << "    std::getline(std::cin, line);\n"
+        << "    return line;\n"
+        << "}\n\n"
+        << "template <typename A, typename B>\n"
+        << "inline auto o_add(const A& a, const B& b) {\n"
+        << "    if constexpr (std::is_same_v<std::decay_t<A>, std::string> || std::is_same_v<std::decay_t<B>, std::string>) {\n"
+        << "        return o_to_string(a) + o_to_string(b);\n"
+        << "    } else {\n"
+        << "        return a + b;\n"
+        << "    }\n"
+        << "}\n\n"
+        << "template <typename A, typename B>\n"
+        << "inline bool o_strict_eq(const A& a, const B& b) {\n"
+        << "    if constexpr (std::is_same_v<std::decay_t<A>, std::decay_t<B>>) {\n"
+        << "        return a == b;\n"
+        << "    } else {\n"
+        << "        return false;\n"
+        << "    }\n"
+        << "}\n\n"
+        << "template <typename B>\n"
+        << "inline auto o_coalesce(std::nullptr_t, const B& b) { return b; }\n"
+        << "template <typename T, typename B>\n"
+        << "inline auto o_coalesce(const std::optional<T>& a, const B& b) {\n"
+        << "    return a.has_value() ? *a : static_cast<T>(b);\n"
+        << "}\n"
+        << "template <typename T, typename B>\n"
+        << "inline std::shared_ptr<T> o_coalesce(const std::shared_ptr<T>& a, const B& b) {\n"
+        << "    return a ? a : b;\n"
+        << "}\n"
+        << "template <typename A, typename B>\n"
+        << "inline A o_coalesce(const A& a, const B&) { return a; }\n\n"
+        << "} // namespace\n\n";
+}
+
+void CodeGenerator::emitClassForwardDecls(std::ostringstream& out, const Program& program) const {
+    for (const auto& cls : program.classes) {
+        out << "struct o_cls_" << cls.name << ";\n";
+    }
+    if (!program.classes.empty()) out << "\n";
+}
+
+void CodeGenerator::emitFunctionDecl(std::ostringstream& out, const FunctionDecl& fn) const {
+    std::string retType = fnReturnTypes_.at(fn.name);
+    std::vector<std::string> tplParams;
+    for (size_t i = 0; i < fn.params.size(); ++i) {
+        if (fn.params[i].typeName == "object") {
+            tplParams.push_back("typename O_T" + std::to_string(i));
+        }
+    }
+    if (!tplParams.empty()) {
+        out << "template <";
+        for (size_t i = 0; i < tplParams.size(); ++i) {
+            if (i > 0) out << ", ";
+            out << tplParams[i];
+        }
+        out << ">\n";
+    }
+    out << retType << " o_fn_" << fn.name << "(";
+    for (size_t i = 0; i < fn.params.size(); ++i) {
+        if (i > 0) out << ", ";
+        std::string pt;
+        if (fn.params[i].typeName == "object") {
+            pt = "O_T" + std::to_string(i);
+        } else {
+            pt = fn.params[i].typeName.empty() ? "std::string" : mapType(fn.params[i].typeName);
+        }
+        out << pt << " " << fn.params[i].name;
+    }
+    out << ");\n";
+}
+
+void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
+    currentClass_ = cls.name;
+    currentClassMethods_.clear();
+    for (const auto& m : cls.methods) {
+        currentClassMethods_.insert(m.name);
+    }
+    out << "struct o_cls_" << cls.name << " : public std::enable_shared_from_this<o_cls_" << cls.name << "> {\n";
+
+    std::unordered_map<std::string, std::string> classEnv;
+    for (const auto& f : cls.fields) {
+        if (!f.typeName.empty() && f.initializer) {
+            checkAssignable(f.typeName, inferOType(f.initializer.get(), classEnv),
+                            f.line, "field '" + f.name + "'");
+        }
+        std::string ft = f.typeName.empty()
+                             ? (f.initializer ? inferExprType(f.initializer.get(), classEnv) : "std::string")
+                             : mapType(f.typeName);
+        if (f.typeName == "object" && f.initializer) {
+            ft = inferExprType(f.initializer.get(), classEnv);
+        }
+        classEnv[f.name] = ft;
+        out << (f.isPublic ? "public:\n" : "private:\n");
+        out << "    " << ft << " " << f.name;
+        if (f.initializer) {
+            out << " = " << emitExpr(f.initializer.get(), classEnv);
+        }
+        out << ";\n";
+    }
+
+    // Check if there is a constructor method (named same as class or 'constructor')
+    const FunctionDecl* ctor = nullptr;
+    for (const auto& m : cls.methods) {
+        if (m.name == cls.name || m.name == "constructor") {
+            ctor = &m;
+            break;
+        }
+    }
+    if (ctor) {
+        out << (ctor->isPublic ? "public:\n" : "private:\n");
+        out << "    o_cls_" << cls.name << "(";
+        std::unordered_map<std::string, std::string> ctorEnv = classEnv;
+        for (size_t i = 0; i < ctor->params.size(); ++i) {
+            if (i > 0) out << ", ";
+            std::string pt = ctor->params[i].typeName.empty() ? "std::string" : mapType(ctor->params[i].typeName);
+            ctorEnv[ctor->params[i].name] = pt;
+            out << pt << " " << ctor->params[i].name;
+        }
+        out << ") {\n";
+        for (const auto& s : ctor->body->statements) {
+            emitStmt(out, s.get(), 2, ctorEnv);
+        }
+        out << "    }\n";
+    }
+
+    for (const auto& m : cls.methods) {
+        if (&m == ctor) continue;
+        std::unordered_map<std::string, std::string> mEnv = classEnv;
+        for (const auto& p : m.params) {
+            mEnv[p.name] = p.typeName.empty() ? "std::string" : mapType(p.typeName);
+        }
+        std::string retType = m.returnType.empty()
+                                  ? inferBlockReturnType(m.body.get(), mEnv)
+                                  : mapType(m.returnType);
+        out << (m.isPublic ? "public:\n" : "private:\n");
+        out << "    " << retType << " " << m.name << "(";
+        for (size_t i = 0; i < m.params.size(); ++i) {
+            if (i > 0) out << ", ";
+            std::string pt = m.params[i].typeName.empty() ? "std::string" : mapType(m.params[i].typeName);
+            out << pt << " " << m.params[i].name;
+        }
+        out << ") {\n";
+        currentReturnOType_ = m.returnType;
+        for (const auto& s : m.body->statements) {
+            emitStmt(out, s.get(), 2, mEnv);
+        }
+        currentReturnOType_.clear();
+        out << "    }\n";
+    }
+
+    out << "};\n\n";
+    currentClass_.clear();
+    currentClassMethods_.clear();
+}
+
+void CodeGenerator::emitFunction(std::ostringstream& out, const FunctionDecl& fn) {
+    std::unordered_map<std::string, std::string> env;
+    std::vector<std::string> tplParams;
+    for (size_t i = 0; i < fn.params.size(); ++i) {
+        const auto& p = fn.params[i];
+        if (p.typeName == "object") {
+            tplParams.push_back("typename O_T" + std::to_string(i));
+            env[p.name] = "auto";
+        } else {
+            env[p.name] = p.typeName.empty() ? "std::string" : mapType(p.typeName);
+        }
+    }
+    std::string retType = fnReturnTypes_.at(fn.name);
+    if (!tplParams.empty()) {
+        out << "template <";
+        for (size_t i = 0; i < tplParams.size(); ++i) {
+            if (i > 0) out << ", ";
+            out << tplParams[i];
+        }
+        out << ">\n";
+    }
+    out << retType << " o_fn_" << fn.name << "(";
+    for (size_t i = 0; i < fn.params.size(); ++i) {
+        if (i > 0) out << ", ";
+        std::string pt;
+        if (fn.params[i].typeName == "object") {
+            pt = "O_T" + std::to_string(i);
+        } else {
+            pt = fn.params[i].typeName.empty() ? "std::string" : mapType(fn.params[i].typeName);
+        }
+        out << pt << " " << fn.params[i].name;
+    }
+    out << ") {\n";
+    currentReturnOType_ = fn.returnType;
+    for (const auto& s : fn.body->statements) {
+        emitStmt(out, s.get(), 1, env);
+    }
+    currentReturnOType_.clear();
+    out << "}\n\n";
+}
+
+void CodeGenerator::emitBlock(std::ostringstream& out, const BlockStmt* block, int indent,
+                              std::unordered_map<std::string, std::string>& env) {
+    out << indentStr(indent) << "{\n";
+    std::unordered_map<std::string, std::string> innerEnv = env;
+    for (const auto& s : block->statements) {
+        emitStmt(out, s.get(), indent + 1, innerEnv);
+    }
+    out << indentStr(indent) << "}\n";
+}
+
+void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int indent,
+                             std::unordered_map<std::string, std::string>& env) {
+    if (auto* vd = dynamic_cast<const VarDeclStmt*>(stmt)) {
+        if (!vd->typeName.empty()) {
+            checkAssignable(vd->typeName, inferOType(vd->initializer.get(), env),
+                            vd->line, "variable '" + vd->name + "'");
+        }
+        std::string cType = vd->typeName.empty()
+                                ? inferExprType(vd->initializer.get(), env)
+                                : mapType(vd->typeName);
+        if (vd->typeName == "object") {
+            cType = inferExprType(vd->initializer.get(), env);
+        }
+        if (cType == "std::nullptr_t") {
+            cType = "std::optional<std::string>";
+        }
+        env[vd->name] = cType;
+        std::string initExpr = emitExpr(vd->initializer.get(), env);
+        if (cType == "std::optional<std::string>" &&
+            dynamic_cast<const NullLitExpr*>(vd->initializer.get())) {
+            initExpr = "std::nullopt";
+        }
+        out << indentStr(indent) << cType << " " << vd->name << " = " << initExpr << ";\n";
+    } else if (auto* ps = dynamic_cast<const PrintStmt*>(stmt)) {
+        out << indentStr(indent) << "o_print(" << emitExpr(ps->expr.get(), env) << ");\n";
+    } else if (auto* wts = dynamic_cast<const WaitStmt*>(stmt)) {
+        out << indentStr(indent) << "o_wait(" << emitExpr(wts->durationMs.get(), env) << ");\n";
+    } else if (auto* rs = dynamic_cast<const ReturnStmt*>(stmt)) {
+        if (rs->value) {
+            if (!currentReturnOType_.empty()) {
+                checkAssignable(currentReturnOType_, inferOType(rs->value.get(), env),
+                                rs->line, "return statement");
+            }
+            out << indentStr(indent) << "return " << emitExpr(rs->value.get(), env) << ";\n";
+        } else {
+            out << indentStr(indent) << "return;\n";
+        }
+    } else if (auto* ifs = dynamic_cast<const IfStmt*>(stmt)) {
+        out << indentStr(indent) << "if (" << emitExpr(ifs->condition.get(), env) << ") ";
+        if (auto* tb = dynamic_cast<const BlockStmt*>(ifs->thenBranch.get())) {
+            out << "{\n";
+            std::unordered_map<std::string, std::string> innerEnv = env;
+            for (const auto& s : tb->statements) emitStmt(out, s.get(), indent + 1, innerEnv);
+            out << indentStr(indent) << "}";
+        } else {
+            out << "\n";
+            emitStmt(out, ifs->thenBranch.get(), indent + 1, env);
+        }
+        if (ifs->elseBranch) {
+            out << " else ";
+            if (auto* eb = dynamic_cast<const BlockStmt*>(ifs->elseBranch.get())) {
+                out << "{\n";
+                std::unordered_map<std::string, std::string> innerEnv = env;
+                for (const auto& s : eb->statements) emitStmt(out, s.get(), indent + 1, innerEnv);
+                out << indentStr(indent) << "}\n";
+            } else if (dynamic_cast<const IfStmt*>(ifs->elseBranch.get())) {
+                // else if
+                out << "\n";
+                emitStmt(out, ifs->elseBranch.get(), indent, env);
+            } else {
+                out << "\n";
+                emitStmt(out, ifs->elseBranch.get(), indent + 1, env);
+            }
+        } else {
+            out << "\n";
+        }
+    } else if (auto* ws = dynamic_cast<const WhileStmt*>(stmt)) {
+        out << indentStr(indent) << "while (" << emitExpr(ws->condition.get(), env) << ") ";
+        if (auto* wb = dynamic_cast<const BlockStmt*>(ws->body.get())) {
+            out << "{\n";
+            std::unordered_map<std::string, std::string> innerEnv = env;
+            for (const auto& s : wb->statements) emitStmt(out, s.get(), indent + 1, innerEnv);
+            out << indentStr(indent) << "}\n";
+        } else {
+            out << "\n";
+            emitStmt(out, ws->body.get(), indent + 1, env);
+        }
+    } else if (auto* blk = dynamic_cast<const BlockStmt*>(stmt)) {
+        emitBlock(out, blk, indent, env);
+    } else if (auto* es = dynamic_cast<const ExprStmt*>(stmt)) {
+        out << indentStr(indent) << emitExpr(es->expr.get(), env) << ";\n";
+    }
+}
+
+std::string CodeGenerator::emitExpr(const Expr* expr,
+                                    const std::unordered_map<std::string, std::string>& env) {
+    if (auto* i = dynamic_cast<const IntLitExpr*>(expr)) {
+        return std::to_string(i->value) + "LL";
+    }
+    if (auto* f = dynamic_cast<const FloatLitExpr*>(expr)) {
+        std::ostringstream ss;
+        ss << f->value;
+        std::string s = ss.str();
+        if (s.find('.') == std::string::npos && s.find('e') == std::string::npos) {
+            s += ".0";
+        }
+        return s;
+    }
+    if (auto* b = dynamic_cast<const BoolLitExpr*>(expr)) {
+        return b->value ? "true" : "false";
+    }
+    if (dynamic_cast<const NullLitExpr*>(expr)) {
+        return "nullptr";
+    }
+    if (auto* s = dynamic_cast<const StringLitExpr*>(expr)) {
+        return "std::string(\"" + escapeCppString(s->value) + "\")";
+    }
+    if (auto* is = dynamic_cast<const InterpStringExpr*>(expr)) {
+        if (is->parts.empty()) return "std::string(\"\")";
+        std::ostringstream ss;
+        ss << "(";
+        for (size_t idx = 0; idx < is->parts.size(); ++idx) {
+            if (idx > 0) ss << " + ";
+            if (is->parts[idx].isVar) {
+                std::string exprText = is->parts[idx].text;
+                std::string cppExpr;
+                for (size_t k = 0; k < exprText.size(); ++k) {
+                    char ch = exprText[k];
+                    if (ch == '.') {
+                        cppExpr += "->";
+                    } else if (std::isalpha(static_cast<unsigned char>(ch)) || ch == '_') {
+                        size_t start = k;
+                        while (k < exprText.size() &&
+                               (std::isalnum(static_cast<unsigned char>(exprText[k])) || exprText[k] == '_')) {
+                            ++k;
+                        }
+                        std::string ident = exprText.substr(start, k - start);
+                        bool afterDot = (start > 0 && exprText[start - 1] == '.');
+                        if (k < exprText.size() && exprText[k] == '[') {
+                            cppExpr += "(*" + ident + ")";
+                        } else if (!afterDot && k < exprText.size() && exprText[k] == '(' &&
+                                   fnReturnTypes_.count(ident)) {
+                            cppExpr += "o_fn_" + ident;
+                        } else {
+                            cppExpr += ident;
+                        }
+                        --k;
+                    } else {
+                        cppExpr.push_back(ch);
+                    }
+                }
+                ss << "o_to_string(" << cppExpr << ")";
+            } else {
+                ss << "std::string(\"" << escapeCppString(is->parts[idx].text) << "\")";
+            }
+        }
+        ss << ")";
+        return ss.str();
+    }
+    if (auto* v = dynamic_cast<const VarExpr*>(expr)) {
+        return v->name;
+    }
+    if (dynamic_cast<const ThisExpr*>(expr)) {
+        return "shared_from_this()";
+    }
+    if (auto* u = dynamic_cast<const UnaryExpr*>(expr)) {
+        std::string opStr;
+        switch (u->op) {
+            case TokenType::OP_NOT: opStr = "!"; break;
+            case TokenType::OP_MINUS: opStr = "-"; break;
+            case TokenType::OP_PLUS_PLUS: opStr = "++"; break;
+            case TokenType::OP_MINUS_MINUS: opStr = "--"; break;
+            default: opStr = ""; break;
+        }
+        std::string operand = emitExpr(u->operand.get(), env);
+        return u->isPostfix ? ("(" + operand + opStr + ")") : ("(" + opStr + operand + ")");
+    }
+    if (auto* b = dynamic_cast<const BinaryExpr*>(expr)) {
+        std::string l = emitExpr(b->left.get(), env);
+        std::string r = emitExpr(b->right.get(), env);
+        if (b->op == TokenType::OP_PLUS) {
+            return "o_add(" + l + ", " + r + ")";
+        }
+        if (b->op == TokenType::OP_STRICT_EQ) {
+            return "o_strict_eq(" + l + ", " + r + ")";
+        }
+        if (b->op == TokenType::OP_STRICT_NEQ) {
+            return "(!o_strict_eq(" + l + ", " + r + "))";
+        }
+        std::string opStr;
+        switch (b->op) {
+            case TokenType::OP_MINUS: opStr = "-"; break;
+            case TokenType::OP_STAR: opStr = "*"; break;
+            case TokenType::OP_SLASH: opStr = "/"; break;
+            case TokenType::OP_EQ: opStr = "=="; break;
+            case TokenType::OP_NEQ: opStr = "!="; break;
+            case TokenType::OP_LT: opStr = "<"; break;
+            case TokenType::OP_GT: opStr = ">"; break;
+            case TokenType::OP_LTE: opStr = "<="; break;
+            case TokenType::OP_GTE: opStr = ">="; break;
+            case TokenType::OP_AND: opStr = "&&"; break;
+            case TokenType::OP_OR: opStr = "||"; break;
+            default: opStr = "=="; break;
+        }
+        return "(" + l + " " + opStr + " " + r + ")";
+    }
+    if (auto* t = dynamic_cast<const TernaryExpr*>(expr)) {
+        return "(" + emitExpr(t->condition.get(), env) + " ? " +
+               emitExpr(t->thenExpr.get(), env) + " : " +
+               emitExpr(t->elseExpr.get(), env) + ")";
+    }
+    if (auto* nc = dynamic_cast<const NullCoalesceExpr*>(expr)) {
+        return "o_coalesce(" + emitExpr(nc->left.get(), env) + ", " +
+               emitExpr(nc->right.get(), env) + ")";
+    }
+    if (auto* inp = dynamic_cast<const InputExpr*>(expr)) {
+        if (inp->prompt) {
+            return "o_input(" + emitExpr(inp->prompt.get(), env) + ")";
+        }
+        return "o_input()";
+    }
+    if (auto* m = dynamic_cast<const MemberExpr*>(expr)) {
+        if (dynamic_cast<const ThisExpr*>(m->object.get())) {
+            return "this->" + m->member;
+        }
+        return emitExpr(m->object.get(), env) + "->" + m->member;
+    }
+    if (auto* n = dynamic_cast<const NewExpr*>(expr)) {
+        std::ostringstream ss;
+        ss << "std::make_shared<o_cls_" << n->className << ">(";
+        for (size_t i = 0; i < n->args.size(); ++i) {
+            if (i > 0) ss << ", ";
+            ss << emitExpr(n->args[i].get(), env);
+        }
+        ss << ")";
+        return ss.str();
+    }
+    if (auto* c = dynamic_cast<const CallExpr*>(expr)) {
+        std::ostringstream ss;
+        if (auto* fnVar = dynamic_cast<const VarExpr*>(c->callee.get())) {
+            if (!currentClass_.empty() && currentClassMethods_.count(fnVar->name)) {
+                ss << fnVar->name;
+            } else {
+                ss << "o_fn_" << fnVar->name;
+            }
+        } else {
+            ss << emitExpr(c->callee.get(), env);
+        }
+        ss << "(";
+        for (size_t i = 0; i < c->args.size(); ++i) {
+            if (i > 0) ss << ", ";
+            ss << emitExpr(c->args[i].get(), env);
+        }
+        ss << ")";
+        return ss.str();
+    }
+    if (auto* arr = dynamic_cast<const ArrayLitExpr*>(expr)) {
+        std::ostringstream ss;
+        ss << "o_make_array(";
+        for (size_t i = 0; i < arr->elements.size(); ++i) {
+            if (i > 0) ss << ", ";
+            ss << emitExpr(arr->elements[i].get(), env);
+        }
+        ss << ")";
+        return ss.str();
+    }
+    if (auto* idx = dynamic_cast<const IndexExpr*>(expr)) {
+        return "(*" + emitExpr(idx->target.get(), env) + ")[" +
+               emitExpr(idx->index.get(), env) + "]";
+    }
+    if (auto* a = dynamic_cast<const AssignExpr*>(expr)) {
+        if (auto* v = dynamic_cast<const VarExpr*>(a->target.get())) {
+            auto it = env.find(v->name);
+            if (it != env.end()) {
+                checkAssignable(cppToOType(it->second), inferOType(a->value.get(), env),
+                                a->line, "assignment to '" + v->name + "'");
+            }
+        }
+        return "(" + emitExpr(a->target.get(), env) + " = " + emitExpr(a->value.get(), env) + ")";
+    }
+    throw std::runtime_error("Unsupported expression node in codegen");
+}
+
+std::string CodeGenerator::generate(const Program& program) {
+    classes_.clear();
+    fnReturnTypes_.clear();
+
+    for (const auto& cls : program.classes) {
+        classes_[cls.name] = &cls;
+    }
+    // Fixed-point pass so forward-referenced function return types resolve cleanly
+    for (size_t pass = 0; pass <= program.functions.size(); ++pass) {
+        bool changed = false;
+        for (const auto& fn : program.functions) {
+            std::unordered_map<std::string, std::string> env;
+            for (const auto& p : fn.params) {
+                env[p.name] = p.typeName.empty() ? "std::string" : mapType(p.typeName);
+            }
+            std::string ret = fn.returnType.empty()
+                                  ? inferBlockReturnType(fn.body.get(), env)
+                                  : mapType(fn.returnType);
+            auto it = fnReturnTypes_.find(fn.name);
+            if (it == fnReturnTypes_.end() || it->second != ret) {
+                fnReturnTypes_[fn.name] = ret;
+                changed = true;
+            }
+        }
+        if (!changed) break;
+    }
+
+    std::ostringstream out;
+    emitPreamble(out);
+    emitClassForwardDecls(out, program);
+
+    for (const auto& fn : program.functions) {
+        emitFunctionDecl(out, fn);
+    }
+    if (!program.functions.empty()) out << "\n";
+
+    for (const auto& cls : program.classes) {
+        emitClass(out, cls);
+    }
+    for (const auto& fn : program.functions) {
+        emitFunction(out, fn);
+    }
+
+    // Generate C++ entry point
+    out << "int main(int argc, char** argv) {\n";
+    out << "    (void)argc; (void)argv;\n";
+
+    std::unordered_map<std::string, std::string> topEnv;
+    for (const auto& s : program.topLevelStmts) {
+        emitStmt(out, s.get(), 1, topEnv);
+    }
+
+    const FunctionDecl* mainFn = nullptr;
+    for (const auto& fn : program.functions) {
+        if (fn.name == "main") {
+            mainFn = &fn;
+            break;
+        }
+    }
+    if (mainFn) {
+        out << "    ";
+        std::string retType = fnReturnTypes_.at("main");
+        bool returnsInt = (retType == "long long" || retType == "int");
+        if (returnsInt) out << "return static_cast<int>(";
+        out << "o_fn_main(";
+        if (mainFn->params.size() == 1) {
+            std::string pt = mainFn->params[0].typeName;
+            if (pt == "int") {
+                out << "argc > 1 ? std::stoll(argv[1]) : 0LL";
+            } else {
+                out << "argc > 1 ? std::string(argv[1]) : std::string(\"\")";
+            }
+        }
+        out << ")";
+        if (returnsInt) out << ")";
+        out << ";\n";
+    }
+    if (!mainFn || (fnReturnTypes_.at("main") != "long long" && fnReturnTypes_.at("main") != "int")) {
+        out << "    return 0;\n";
+    }
+    out << "}\n";
+
+    return out.str();
+}
+
+} // namespace o

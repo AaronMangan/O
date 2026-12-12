@@ -1,0 +1,27 @@
+/**
+ *
+ *
+ */
+class Player
+{
+    string name;
+    integer age;
+    array inventory;
+
+    function constructor (string name, integer age, array inventory)
+    {
+        this.name is name;
+        this.age is age;
+        this.inventory = inventory;
+    }
+
+    function getInventory()
+    {
+        return this.inventory ?? [];
+    }
+
+    function getAge()
+    {
+        return this.age ?? 0;
+    }
+}

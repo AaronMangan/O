@@ -1,0 +1,716 @@
+#include "parser.hpp"
+
+#include <cctype>
+#include <sstream>
+#include <stdexcept>
+
+namespace o {
+
+Parser::Parser(std::vector<Token> tokens) : tokens_(std::move(tokens)) {}
+
+const Token& Parser::peek(size_t offset) const {
+    if (pos_ + offset >= tokens_.size()) return tokens_.back();
+    return tokens_[pos_ + offset];
+}
+
+const Token& Parser::previous() const {
+    return tokens_[pos_ > 0 ? pos_ - 1 : 0];
+}
+
+bool Parser::isAtEnd() const {
+    return peek().type == TokenType::END_OF_FILE;
+}
+
+bool Parser::check(TokenType type) const {
+    if (isAtEnd()) return false;
+    return peek().type == type;
+}
+
+bool Parser::match(TokenType type) {
+    if (check(type)) {
+        advance();
+        return true;
+    }
+    return false;
+}
+
+const Token& Parser::advance() {
+    if (!isAtEnd()) ++pos_;
+    return previous();
+}
+
+const Token& Parser::expect(TokenType type, const std::string& message) {
+    if (check(type)) return advance();
+    error(peek(), message);
+}
+
+void Parser::error(const Token& tok, const std::string& message) const {
+    std::ostringstream ss;
+    ss << "Parse error at line " << tok.line << ", column " << tok.column
+       << " (near '" << tok.lexeme << "'): " << message;
+    throw std::runtime_error(ss.str());
+}
+
+bool Parser::isBuiltinTypeToken(TokenType t) const {
+    return t == TokenType::TYPE_INTEGER || t == TokenType::TYPE_FLOAT ||
+           t == TokenType::TYPE_STRING || t == TokenType::TYPE_BOOLEAN ||
+           t == TokenType::TYPE_ARRAY || t == TokenType::TYPE_OBJECT;
+}
+
+std::string Parser::canonicalTypeFromToken(const Token& tok) const {
+    switch (tok.type) {
+        case TokenType::TYPE_INTEGER: return "integer";
+        case TokenType::TYPE_FLOAT: return "float";
+        case TokenType::TYPE_STRING: return "string";
+        case TokenType::TYPE_BOOLEAN: return "boolean";
+        case TokenType::TYPE_ARRAY: return "array";
+        case TokenType::TYPE_OBJECT: return "object";
+        default: return tok.lexeme;
+    }
+}
+
+bool Parser::isTypedVarStart() const {
+    if (isBuiltinTypeToken(peek().type) && peek(1).type == TokenType::IDENT) {
+        return true;
+    }
+    if (peek().type == TokenType::IDENT && peek(1).type == TokenType::IDENT) {
+        return true;
+    }
+    return false;
+}
+
+Program Parser::parseProgram() {
+    Program prog;
+    while (!isAtEnd()) {
+        if (match(TokenType::KW_INCLUDE)) {
+            const Token& pathTok = expect(TokenType::STRING_LIT, "Expected file path string after 'include'");
+            expect(TokenType::SEMICOLON, "Expected ';' after include statement");
+            prog.includes.push_back(pathTok.lexeme);
+        } else if (match(TokenType::KW_FUNCTION)) {
+            prog.functions.push_back(parseFunction());
+        } else if (match(TokenType::KW_CLASS)) {
+            prog.classes.push_back(parseClass());
+        } else {
+            prog.topLevelStmts.push_back(parseStatement());
+        }
+    }
+    return prog;
+}
+
+FunctionDecl Parser::parseFunction(bool isPublic) {
+    FunctionDecl fn;
+    fn.isPublic = isPublic;
+    const Token& nameTok = expect(TokenType::IDENT, "Expected function name");
+    fn.name = nameTok.lexeme;
+    fn.line = nameTok.line;
+
+    expect(TokenType::LPAREN, "Expected '(' after function name");
+    if (!check(TokenType::RPAREN)) {
+        do {
+            if (isBuiltinTypeToken(peek().type)) {
+                std::string tName = canonicalTypeFromToken(advance());
+                const Token& pName = expect(TokenType::IDENT, "Expected parameter name after type");
+                fn.params.push_back(Param{tName, pName.lexeme});
+            } else {
+                const Token& first = expect(TokenType::IDENT, "Expected parameter type or name");
+                if (check(TokenType::IDENT)) {
+                    const Token& second = advance();
+                    fn.params.push_back(Param{first.lexeme, second.lexeme});
+                } else {
+                    fn.params.push_back(Param{"", first.lexeme});
+                }
+            }
+        } while (match(TokenType::COMMA));
+    }
+    expect(TokenType::RPAREN, "Expected ')' after parameters");
+
+    if (match(TokenType::OP_COLON)) {
+        if (isBuiltinTypeToken(peek().type)) {
+            fn.returnType = canonicalTypeFromToken(advance());
+        } else {
+            const Token& retTok = expect(TokenType::IDENT, "Expected return type after ':'");
+            fn.returnType = retTok.lexeme;
+        }
+    }
+
+    expect(TokenType::LBRACE, "Expected '{' before function body");
+    fn.body = parseBlock();
+    return fn;
+}
+
+ClassDecl Parser::parseClass() {
+    ClassDecl cls;
+    const Token& nameTok = expect(TokenType::IDENT, "Expected class name");
+    cls.name = nameTok.lexeme;
+    cls.line = nameTok.line;
+
+    expect(TokenType::LBRACE, "Expected '{' before class body");
+    while (!check(TokenType::RBRACE) && !isAtEnd()) {
+        bool isPublic = true;
+        if (match(TokenType::KW_PUBLIC)) {
+            isPublic = true;
+        } else if (match(TokenType::KW_PRIVATE)) {
+            isPublic = false;
+        }
+
+        if (match(TokenType::KW_FUNCTION)) {
+            cls.methods.push_back(parseFunction(isPublic));
+        } else if (match(TokenType::KW_SET)) {
+            FieldDecl field;
+            field.isPublic = isPublic;
+            if (isBuiltinTypeToken(peek().type)) {
+                const Token& tTok = advance();
+                field.typeName = canonicalTypeFromToken(tTok);
+                const Token& fName = expect(TokenType::IDENT, "Expected field name after type");
+                field.name = fName.lexeme;
+                field.line = fName.line;
+            } else {
+                const Token& first = expect(TokenType::IDENT, "Expected field type or name");
+                if (check(TokenType::IDENT)) {
+                    field.typeName = first.lexeme;
+                    field.name = advance().lexeme;
+                } else {
+                    field.name = first.lexeme;
+                }
+                field.line = first.line;
+            }
+            if (match(TokenType::OP_ASSIGN)) {
+                field.initializer = parseExpression();
+            }
+            expect(TokenType::SEMICOLON, "Expected ';' after field declaration");
+            cls.fields.push_back(std::move(field));
+        } else if (isTypedVarStart()) {
+            FieldDecl field;
+            field.isPublic = isPublic;
+            field.typeName = canonicalTypeFromToken(advance());
+            const Token& fName = advance();
+            field.name = fName.lexeme;
+            field.line = fName.line;
+            if (match(TokenType::OP_ASSIGN)) {
+                field.initializer = parseExpression();
+            }
+            expect(TokenType::SEMICOLON, "Expected ';' after field declaration");
+            cls.fields.push_back(std::move(field));
+        } else {
+            error(peek(), "Expected field or method declaration in class body");
+        }
+    }
+    expect(TokenType::RBRACE, "Expected '}' after class body");
+    return cls;
+}
+
+StmtPtr Parser::parseStatement() {
+    if (match(TokenType::KW_SET)) return parseVarDecl();
+    if (isTypedVarStart()) return parseTypedVarDecl();
+    if (match(TokenType::KW_IF)) return parseIf();
+    if (match(TokenType::KW_WHILE)) return parseWhile();
+    if (match(TokenType::KW_PRINT)) return parsePrint();
+    if (match(TokenType::KW_WAIT)) return parseWait();
+    if (match(TokenType::KW_RETURN)) return parseReturn();
+    if (match(TokenType::LBRACE)) return parseBlock();
+    return parseExprOrAssignStmt();
+}
+
+StmtPtr Parser::parseTypedVarDecl() {
+    auto stmt = std::make_unique<VarDeclStmt>();
+    const Token& typeTok = advance();
+    stmt->typeName = canonicalTypeFromToken(typeTok);
+    const Token& nameTok = expect(TokenType::IDENT, "Expected variable name after type");
+    stmt->name = nameTok.lexeme;
+    stmt->line = nameTok.line;
+    stmt->col = nameTok.column;
+
+    expect(TokenType::OP_ASSIGN, "Expected '=' or 'as' in variable declaration");
+    stmt->initializer = parseExpression();
+    expect(TokenType::SEMICOLON, "Expected ';' after variable declaration");
+    return stmt;
+}
+
+StmtPtr Parser::parseVarDecl() {
+    auto stmt = std::make_unique<VarDeclStmt>();
+    if (isBuiltinTypeToken(peek().type)) {
+        const Token& typeTok = advance();
+        stmt->typeName = canonicalTypeFromToken(typeTok);
+        const Token& nameTok = expect(TokenType::IDENT, "Expected variable name after type");
+        stmt->name = nameTok.lexeme;
+        stmt->line = nameTok.line;
+        stmt->col = nameTok.column;
+    } else {
+        const Token& first = expect(TokenType::IDENT, "Expected variable name or type");
+        stmt->line = first.line;
+        stmt->col = first.column;
+
+        if (check(TokenType::IDENT)) {
+            stmt->typeName = first.lexeme;
+            stmt->name = advance().lexeme;
+        } else {
+            stmt->name = first.lexeme;
+        }
+    }
+
+    expect(TokenType::OP_ASSIGN, "Expected '=' or 'as' in variable declaration");
+    stmt->initializer = parseExpression();
+    expect(TokenType::SEMICOLON, "Expected ';' after variable declaration");
+    return stmt;
+}
+
+StmtPtr Parser::parseIf() {
+    auto stmt = std::make_unique<IfStmt>();
+    stmt->line = previous().line;
+    stmt->col = previous().column;
+
+    expect(TokenType::LPAREN, "Expected '(' after 'if'");
+    stmt->condition = parseExpression();
+    expect(TokenType::RPAREN, "Expected ')' after condition");
+
+    stmt->thenBranch = parseStatement();
+    if (match(TokenType::KW_ELSE)) {
+        stmt->elseBranch = parseStatement();
+    }
+    return stmt;
+}
+
+StmtPtr Parser::parseWhile() {
+    auto stmt = std::make_unique<WhileStmt>();
+    stmt->line = previous().line;
+    stmt->col = previous().column;
+
+    expect(TokenType::LPAREN, "Expected '(' after 'while'");
+    stmt->condition = parseExpression();
+    expect(TokenType::RPAREN, "Expected ')' after condition");
+
+    stmt->body = parseStatement();
+    return stmt;
+}
+
+StmtPtr Parser::parsePrint() {
+    auto stmt = std::make_unique<PrintStmt>();
+    stmt->line = previous().line;
+    stmt->col = previous().column;
+    stmt->expr = parseExpression();
+    expect(TokenType::SEMICOLON, "Expected ';' after print statement");
+    return stmt;
+}
+
+StmtPtr Parser::parseWait() {
+    auto stmt = std::make_unique<WaitStmt>();
+    stmt->line = previous().line;
+    stmt->col = previous().column;
+    stmt->durationMs = parseExpression();
+    expect(TokenType::SEMICOLON, "Expected ';' after wait statement");
+    return stmt;
+}
+
+StmtPtr Parser::parseReturn() {
+    auto stmt = std::make_unique<ReturnStmt>();
+    stmt->line = previous().line;
+    stmt->col = previous().column;
+    if (!check(TokenType::SEMICOLON)) {
+        stmt->value = parseExpression();
+    }
+    expect(TokenType::SEMICOLON, "Expected ';' after return statement");
+    return stmt;
+}
+
+std::unique_ptr<BlockStmt> Parser::parseBlock() {
+    auto block = std::make_unique<BlockStmt>();
+    block->line = previous().line;
+    block->col = previous().column;
+
+    while (!check(TokenType::RBRACE) && !isAtEnd()) {
+        block->statements.push_back(parseStatement());
+    }
+    expect(TokenType::RBRACE, "Expected '}' after block");
+    return block;
+}
+
+StmtPtr Parser::parseExprOrAssignStmt() {
+    size_t savedPos = pos_;
+    ExprPtr lhs = parsePostfix();
+    bool isLvalue = dynamic_cast<VarExpr*>(lhs.get()) ||
+                    dynamic_cast<MemberExpr*>(lhs.get()) ||
+                    dynamic_cast<IndexExpr*>(lhs.get());
+    if (isLvalue && (match(TokenType::OP_ASSIGN) || match(TokenType::OP_EQ))) {
+        TokenType opUsed = previous().type;
+        ExprPtr value = parseExpression();
+        if (opUsed == TokenType::OP_ASSIGN || check(TokenType::SEMICOLON)) {
+            expect(TokenType::SEMICOLON, "Expected ';' after assignment");
+            auto assign = std::make_unique<AssignExpr>();
+            assign->line = lhs->line;
+            assign->col = lhs->col;
+            assign->target = std::move(lhs);
+            assign->value = std::move(value);
+            auto stmt = std::make_unique<ExprStmt>();
+            stmt->line = assign->line;
+            stmt->col = assign->col;
+            stmt->expr = std::move(assign);
+            return stmt;
+        }
+    }
+
+    pos_ = savedPos;
+    ExprPtr expr = parseExpression();
+    expect(TokenType::SEMICOLON, "Expected ';' after expression");
+    auto stmt = std::make_unique<ExprStmt>();
+    stmt->line = expr->line;
+    stmt->col = expr->col;
+    stmt->expr = std::move(expr);
+    return stmt;
+}
+
+ExprPtr Parser::parseExpression() {
+    return parseTernary();
+}
+
+ExprPtr Parser::parseTernary() {
+    ExprPtr cond = parseNullCoalesce();
+    if (match(TokenType::OP_QUESTION)) {
+        ExprPtr thenExpr = parseExpression();
+        expect(TokenType::OP_COLON, "Expected ':' in ternary expression");
+        ExprPtr elseExpr = parseTernary();
+        auto node = std::make_unique<TernaryExpr>();
+        node->line = cond->line;
+        node->col = cond->col;
+        node->condition = std::move(cond);
+        node->thenExpr = std::move(thenExpr);
+        node->elseExpr = std::move(elseExpr);
+        return node;
+    }
+    return cond;
+}
+
+ExprPtr Parser::parseNullCoalesce() {
+    ExprPtr expr = parseOr();
+    while (match(TokenType::OP_NULL_COALESCE)) {
+        ExprPtr right = parseOr();
+        auto node = std::make_unique<NullCoalesceExpr>();
+        node->line = expr->line;
+        node->col = expr->col;
+        node->left = std::move(expr);
+        node->right = std::move(right);
+        expr = std::move(node);
+    }
+    return expr;
+}
+
+ExprPtr Parser::parseOr() {
+    ExprPtr expr = parseAnd();
+    while (match(TokenType::OP_OR)) {
+        TokenType op = previous().type;
+        ExprPtr right = parseAnd();
+        auto node = std::make_unique<BinaryExpr>();
+        node->line = expr->line;
+        node->col = expr->col;
+        node->op = op;
+        node->left = std::move(expr);
+        node->right = std::move(right);
+        expr = std::move(node);
+    }
+    return expr;
+}
+
+ExprPtr Parser::parseAnd() {
+    ExprPtr expr = parseEquality();
+    while (match(TokenType::OP_AND)) {
+        TokenType op = previous().type;
+        ExprPtr right = parseEquality();
+        auto node = std::make_unique<BinaryExpr>();
+        node->line = expr->line;
+        node->col = expr->col;
+        node->op = op;
+        node->left = std::move(expr);
+        node->right = std::move(right);
+        expr = std::move(node);
+    }
+    return expr;
+}
+
+ExprPtr Parser::parseEquality() {
+    ExprPtr expr = parseComparison();
+    while (check(TokenType::OP_EQ) || check(TokenType::OP_NEQ) ||
+           check(TokenType::OP_STRICT_EQ) || check(TokenType::OP_STRICT_NEQ) ||
+           check(TokenType::OP_ASSIGN)) {
+        TokenType op = advance().type;
+        // Inside an expression (e.g. if (a = b) or if (a equals b)), '=' acts as equality
+        if (op == TokenType::OP_ASSIGN) {
+            op = TokenType::OP_EQ;
+        }
+        ExprPtr right = parseComparison();
+        auto node = std::make_unique<BinaryExpr>();
+        node->line = expr->line;
+        node->col = expr->col;
+        node->op = op;
+        node->left = std::move(expr);
+        node->right = std::move(right);
+        expr = std::move(node);
+    }
+    return expr;
+}
+
+ExprPtr Parser::parseComparison() {
+    ExprPtr expr = parseTerm();
+    while (check(TokenType::OP_LT) || check(TokenType::OP_GT) ||
+           check(TokenType::OP_LTE) || check(TokenType::OP_GTE)) {
+        TokenType op = advance().type;
+        ExprPtr right = parseTerm();
+        auto node = std::make_unique<BinaryExpr>();
+        node->line = expr->line;
+        node->col = expr->col;
+        node->op = op;
+        node->left = std::move(expr);
+        node->right = std::move(right);
+        expr = std::move(node);
+    }
+    return expr;
+}
+
+ExprPtr Parser::parseTerm() {
+    ExprPtr expr = parseFactor();
+    while (check(TokenType::OP_PLUS) || check(TokenType::OP_MINUS)) {
+        TokenType op = advance().type;
+        ExprPtr right = parseFactor();
+        auto node = std::make_unique<BinaryExpr>();
+        node->line = expr->line;
+        node->col = expr->col;
+        node->op = op;
+        node->left = std::move(expr);
+        node->right = std::move(right);
+        expr = std::move(node);
+    }
+    return expr;
+}
+
+ExprPtr Parser::parseFactor() {
+    ExprPtr expr = parseUnary();
+    while (check(TokenType::OP_STAR) || check(TokenType::OP_SLASH)) {
+        TokenType op = advance().type;
+        ExprPtr right = parseUnary();
+        auto node = std::make_unique<BinaryExpr>();
+        node->line = expr->line;
+        node->col = expr->col;
+        node->op = op;
+        node->left = std::move(expr);
+        node->right = std::move(right);
+        expr = std::move(node);
+    }
+    return expr;
+}
+
+ExprPtr Parser::parseUnary() {
+    if (check(TokenType::OP_NOT) || check(TokenType::OP_MINUS) ||
+        check(TokenType::OP_PLUS_PLUS) || check(TokenType::OP_MINUS_MINUS)) {
+        const Token& tok = advance();
+        ExprPtr operand = parseUnary();
+        auto node = std::make_unique<UnaryExpr>();
+        node->line = tok.line;
+        node->col = tok.column;
+        node->op = tok.type;
+        node->operand = std::move(operand);
+        node->isPostfix = false;
+        return node;
+    }
+    return parsePostfix();
+}
+
+ExprPtr Parser::parsePostfix() {
+    ExprPtr expr = parsePrimary();
+    while (true) {
+        if (match(TokenType::LPAREN)) {
+            auto call = std::make_unique<CallExpr>();
+            call->line = expr->line;
+            call->col = expr->col;
+            call->callee = std::move(expr);
+            if (!check(TokenType::RPAREN)) {
+                do {
+                    call->args.push_back(parseExpression());
+                } while (match(TokenType::COMMA));
+            }
+            expect(TokenType::RPAREN, "Expected ')' after arguments");
+            expr = std::move(call);
+        } else if (match(TokenType::DOT)) {
+            const Token& mem = expect(TokenType::IDENT, "Expected property or method name after '.'");
+            auto access = std::make_unique<MemberExpr>();
+            access->line = expr->line;
+            access->col = expr->col;
+            access->object = std::move(expr);
+            access->member = mem.lexeme;
+            expr = std::move(access);
+        } else if (match(TokenType::LBRACKET)) {
+            ExprPtr index = parseExpression();
+            expect(TokenType::RBRACKET, "Expected ']' after array index");
+            auto idx = std::make_unique<IndexExpr>();
+            idx->line = expr->line;
+            idx->col = expr->col;
+            idx->target = std::move(expr);
+            idx->index = std::move(index);
+            expr = std::move(idx);
+        } else if (check(TokenType::OP_PLUS_PLUS) || check(TokenType::OP_MINUS_MINUS)) {
+            const Token& tok = advance();
+            auto post = std::make_unique<UnaryExpr>();
+            post->line = tok.line;
+            post->col = tok.column;
+            post->op = tok.type;
+            post->operand = std::move(expr);
+            post->isPostfix = true;
+            expr = std::move(post);
+        } else {
+            break;
+        }
+    }
+    return expr;
+}
+
+ExprPtr Parser::parsePrimary() {
+    if (match(TokenType::INT_LIT)) {
+        auto node = std::make_unique<IntLitExpr>(std::stoll(previous().lexeme));
+        node->line = previous().line;
+        node->col = previous().column;
+        return node;
+    }
+    if (match(TokenType::FLOAT_LIT)) {
+        auto node = std::make_unique<FloatLitExpr>(std::stod(previous().lexeme));
+        node->line = previous().line;
+        node->col = previous().column;
+        return node;
+    }
+    if (match(TokenType::KW_TRUE)) {
+        auto node = std::make_unique<BoolLitExpr>(true);
+        node->line = previous().line;
+        node->col = previous().column;
+        return node;
+    }
+    if (match(TokenType::KW_FALSE)) {
+        auto node = std::make_unique<BoolLitExpr>(false);
+        node->line = previous().line;
+        node->col = previous().column;
+        return node;
+    }
+    if (match(TokenType::KW_NULL)) {
+        auto node = std::make_unique<NullLitExpr>();
+        node->line = previous().line;
+        node->col = previous().column;
+        return node;
+    }
+    if (match(TokenType::STRING_LIT)) {
+        auto node = std::make_unique<StringLitExpr>(previous().lexeme);
+        node->line = previous().line;
+        node->col = previous().column;
+        return node;
+    }
+    if (match(TokenType::INTERP_STRING)) {
+        return parseInterpString(previous());
+    }
+    if (match(TokenType::KW_THIS)) {
+        auto node = std::make_unique<ThisExpr>();
+        node->line = previous().line;
+        node->col = previous().column;
+        return node;
+    }
+    if (match(TokenType::KW_INPUT)) {
+        auto node = std::make_unique<InputExpr>();
+        node->line = previous().line;
+        node->col = previous().column;
+        if (match(TokenType::LPAREN)) {
+            if (!check(TokenType::RPAREN)) {
+                node->prompt = parseExpression();
+            }
+            expect(TokenType::RPAREN, "Expected ')' after input prompt");
+        } else if (check(TokenType::STRING_LIT) || check(TokenType::INTERP_STRING)) {
+            node->prompt = parsePrimary();
+        }
+        return node;
+    }
+    if (match(TokenType::KW_NEW)) {
+        const Token& cls = expect(TokenType::IDENT, "Expected class name after 'new'");
+        auto node = std::make_unique<NewExpr>();
+        node->line = cls.line;
+        node->col = cls.column;
+        node->className = cls.lexeme;
+        expect(TokenType::LPAREN, "Expected '(' after class name");
+        if (!check(TokenType::RPAREN)) {
+            do {
+                node->args.push_back(parseExpression());
+            } while (match(TokenType::COMMA));
+        }
+        expect(TokenType::RPAREN, "Expected ')' after constructor arguments");
+        return node;
+    }
+    if (match(TokenType::IDENT)) {
+        auto node = std::make_unique<VarExpr>(previous().lexeme);
+        node->line = previous().line;
+        node->col = previous().column;
+        return node;
+    }
+    if (match(TokenType::LPAREN)) {
+        ExprPtr expr = parseExpression();
+        expect(TokenType::RPAREN, "Expected ')' after expression");
+        return expr;
+    }
+    if (match(TokenType::LBRACKET)) {
+        auto arr = std::make_unique<ArrayLitExpr>();
+        arr->line = previous().line;
+        arr->col = previous().column;
+        if (!check(TokenType::RBRACKET)) {
+            do {
+                arr->elements.push_back(parseExpression());
+            } while (match(TokenType::COMMA));
+        }
+        expect(TokenType::RBRACKET, "Expected ']' after array elements");
+        return arr;
+    }
+
+    error(peek(), "Expected expression");
+}
+
+ExprPtr Parser::parseInterpString(const Token& tok) {
+    auto node = std::make_unique<InterpStringExpr>();
+    node->line = tok.line;
+    node->col = tok.column;
+
+    const std::string& raw = tok.lexeme;
+    std::string lit;
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] == '\x01') {
+            lit.push_back('@');
+            continue;
+        }
+        if (raw[i] == '@') {
+            if (i + 1 < raw.size() && raw[i + 1] == '{') {
+                size_t close = raw.find('}', i + 2);
+                if (close == std::string::npos) {
+                    error(tok, "Unterminated '@{...}' in interpolated string");
+                }
+                if (!lit.empty()) {
+                    node->parts.push_back({false, std::move(lit)});
+                    lit.clear();
+                }
+                std::string varName = raw.substr(i + 2, close - (i + 2));
+                node->parts.push_back({true, varName});
+                i = close;
+                continue;
+            }
+            if (i + 1 < raw.size() &&
+                (std::isalpha(static_cast<unsigned char>(raw[i + 1])) || raw[i + 1] == '_')) {
+                if (!lit.empty()) {
+                    node->parts.push_back({false, std::move(lit)});
+                    lit.clear();
+                }
+                size_t j = i + 1;
+                while (j < raw.size() &&
+                       (std::isalnum(static_cast<unsigned char>(raw[j])) || raw[j] == '_')) {
+                    ++j;
+                }
+                node->parts.push_back({true, raw.substr(i + 1, j - (i + 1))});
+                i = j - 1;
+                continue;
+            }
+        }
+        lit.push_back(raw[i]);
+    }
+    if (!lit.empty()) {
+        node->parts.push_back({false, std::move(lit)});
+    }
+    return node;
+}
+
+} // namespace o

@@ -1,0 +1,61 @@
+{
+    "keywords": {
+        "set": [
+            "let", "define", "def"
+        ],
+        "function": [
+            "func", "procedure", "method"
+        ],
+        "while": [
+            "until"
+        ],
+        "print": [
+            "say", "output"
+        ],
+        "input": ["inp", "read", "ask"],
+        "wait": ["pause", "sleep"]
+    },
+    "variables": {
+        "types": {
+            "integer": ["int", "number"],
+            "float": ["decimal", "real"],
+            "string": ["str", "text"],
+            "boolean": ["bool", "flag"],
+            "array": ["list", "arr"],
+            "object": ["dict", "map"]
+        }
+    },
+    "operators": {
+        "+": ["plus", "add"],
+        "-": ["minus", "take"],
+        "*": ["multiple", "times"],
+        "/": ["divide"],
+        "++": ["increment"],
+        "--": ["decrement"],
+        "=": ["equals", "equal", "as"],
+        ".": ["->"]
+    },
+    "comparison": {
+        "==": ["is"],
+        "!=": ["is not"],
+        "===": ["strictly is"],
+        "!==": ["strinctly is not"],
+        ">": ["greater than", "gt"],
+        "<": ["less than", "lt"],
+        ">=": ["greater than or equal", "gte"],
+        "<=": ["less than or equal", "lte"]
+
+    },
+    "conditionals": {
+        "if": ["where"],
+        "else": ["otherwise"],
+        "!": ["not "]
+    },
+    "comments": {
+        "line": "//",
+        "block": {
+            "open": "/*",
+            "close": "*/"
+        }
+    }
+}

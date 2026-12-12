@@ -1,0 +1,16 @@
+/*******
+ * Some more examples.
+ *
+ */
+function main ()
+{
+    // Ask the user some questions.
+    print "Before we begin, please enter your name:";
+    set string userName equals ask();
+    
+    where (userName != "") {
+        print ('Welcome, @userName!');
+    }
+
+    // 
+}

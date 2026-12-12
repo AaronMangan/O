@@ -1,0 +1,76 @@
+# O - A Compiled Language
+
+> Meet O! The worlds first hackable programming language!
+
+New to development? Don't worry, O is designed to be more understandable. By design it's a friendly language out of the box.
+
+You are also free to tweak the language as you see fit! Therefore the following:
+
+```
+set yourName = "Jasper Jaspington";
+```
+
+sets a variable which can be referred to as `yourName` can also be specified as:
+
+```
+define yourName as "Jasper Jaspington";
+```
+
+## General
+
+- All statements end with a semi-colon (;)
+- O is a strongly typed language that supports OOP
+- The wait keyword is the same as sleep in PHP and will pause execution for the spoecified time in milliseconds
+
+## Variables
+
+Much like other languages, variables are strictly typed should be defined as a specific type:
+    - integer
+    - float
+    - string
+    - boolean
+    - array
+    - object (used for user-defined classes)
+
+```
+set name = "o";
+```
+
+because of the syntactic duplicity of the language, they could also be:
+
+```
+define name = "o";
+```
+
+## Strings
+
+- Strings can be concatenated with the plus operator
+- Strings are quoted with `"`, `'`, or backticks
+- Variable substitutions are available when using `'` or backticks. doublwe quotes are used for hard string literals.
+- String interpolation happens using an @ symbol.
+
+
+## Operatora
+
+- Ternary operators are supported, using `??` and `? :`
+- Uses less than "<" and ">" greater than to compare numbers
+
+## Conditionals
+
+O supports the usual conditions like `if`, `else if`, `else` but these keywords can be adapted into whatever the developer prefers, provided it is not used in another language. This means:
+
+```
+define name = 'Jasper';
+if (name == 'Jasper') {
+    // It's Jasper
+} else {
+    // Not Jasper? that's ok!
+}
+
+## Classes
+
+> Classes allow developers to practice OOP and encompasses encapsulation principles
+
+Classes have:
+    - Properties: of the same types as variables, defined as those types (see basic.o)
+    - Are assigned with the . operator (which may then be aliases to -> for example)
