@@ -84,6 +84,16 @@ struct NullCoalesceExpr : Expr {
     ExprPtr right;
 };
 
+struct NullCheckExpr : Expr {
+    ExprPtr operand;
+    bool negated = false;
+};
+
+struct CastExpr : Expr {
+    std::string targetType; // canonical: integer, float, string, boolean
+    ExprPtr operand;
+};
+
 struct InputExpr : Expr {
     ExprPtr prompt; // optional
 };
@@ -153,6 +163,13 @@ struct IfStmt : Stmt {
 
 struct WhileStmt : Stmt {
     ExprPtr condition;
+    StmtPtr body;
+};
+
+struct ForEachStmt : Stmt {
+    ExprPtr collection;
+    std::string itemType; // optional canonical type, empty if inferred (OValue)
+    std::string itemName;
     StmtPtr body;
 };
 

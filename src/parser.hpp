@@ -15,6 +15,7 @@ public:
 private:
     std::vector<Token> tokens_;
     size_t pos_ = 0;
+    bool stopAtAssign_ = false;
 
     const Token& peek(size_t offset = 0) const;
     const Token& previous() const;
@@ -37,6 +38,7 @@ private:
     StmtPtr parseTypedVarDecl();
     StmtPtr parseIf();
     StmtPtr parseWhile();
+    StmtPtr parseFor();
     StmtPtr parsePrint();
     StmtPtr parseWait();
     StmtPtr parseReturn();

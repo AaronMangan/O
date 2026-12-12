@@ -12,5 +12,40 @@ function main ()
         print ('Welcome, @userName!');
     }
 
-    // 
+    // Now get the User's age.
+    print "Please enter your age:";
+    set integer userAge equals integer(ask());      // Note the explicit cast to integer from string input
+
+    if (userAge != null) {
+        print ('You are @userAge years old.');
+    }
+
+    // Check if the user provided both name and age.
+    if (userName != "" && userAge != null) {
+        print ('Thank you, @userName. You are @userAge years old.');
+    }
+
+    // Ask the user for three fruits.
+    set array fruits = [];
+    print 'Name three fruits:';
+    set string fruit1 equals ask();
+    set string fruit2 equals ask();
+    set string fruit3 equals ask();
+    fruits[0] = fruit1;
+    fruits[1] = fruit2;
+    fruits[2] = fruit3;
+    print 'Your fruits are:';
+    print `@fruits`;
+
+    // Now, lets do the same thing but using a loop.
+    set array fruitLoops = [];
+    set integer index equals 1;
+    until (index <= 3) {
+        print `Enter fruit #@index:`;
+        set string fruit equals ask();
+        fruitLoops[index] = fruit;
+        index = index + 1;
+    }
+    print 'Your fruit (loops) are:';
+    print `@fruitLoops`;
 }

@@ -204,6 +204,7 @@ StmtPtr Parser::parseStatement() {
     if (isTypedVarStart()) return parseTypedVarDecl();
     if (match(TokenType::KW_IF)) return parseIf();
     if (match(TokenType::KW_WHILE)) return parseWhile();
+    if (match(TokenType::KW_FOR)) return parseFor();
     if (match(TokenType::KW_PRINT)) return parsePrint();
     if (match(TokenType::KW_WAIT)) return parseWait();
     if (match(TokenType::KW_RETURN)) return parseReturn();
@@ -279,6 +280,36 @@ StmtPtr Parser::parseWhile() {
     stmt->condition = parseExpression();
     expect(TokenType::RPAREN, "Expected ')' after condition");
 
+    stmt->body = parseStatement();
+    return stmt;
+}
+
+StmtPtr Parser::parseFor() {
+    auto stmt = std::make_unique<ForEachStmt>();
+    stmt->line = previous().line;
+    stmt->col = previous().column;
+
+    expect(TokenType::LPAREN, "Expected '(' after 'for'");
+    bool prevStop = stopAtAssign_;
+    stopAtAssign_ = true;
+    stmt->collection = parseExpression();
+    stopAtAssign_ = prevStop;
+
+    if (match(TokenType::OP_ASSIGN) || match(TokenType::OP_COLON)) {
+        // 'as', '=', or ':'
+    } else if (check(TokenType::IDENT) && (peek().lexeme == "as" || peek().lexeme == "in")) {
+        advance();
+    } else {
+        error(peek(), "Expected 'as' (or ':') after array expression in 'for' loop");
+    }
+
+    if (isBuiltinTypeToken(peek().type)) {
+        stmt->itemType = canonicalTypeFromToken(advance());
+    }
+    const Token& itemTok = expect(TokenType::IDENT, "Expected loop variable name in 'for' loop");
+    stmt->itemName = itemTok.lexeme;
+
+    expect(TokenType::RPAREN, "Expected ')' after 'for' clause");
     stmt->body = parseStatement();
     return stmt;
 }
@@ -427,22 +458,47 @@ ExprPtr Parser::parseAnd() {
 
 ExprPtr Parser::parseEquality() {
     ExprPtr expr = parseComparison();
-    while (check(TokenType::OP_EQ) || check(TokenType::OP_NEQ) ||
-           check(TokenType::OP_STRICT_EQ) || check(TokenType::OP_STRICT_NEQ) ||
-           check(TokenType::OP_ASSIGN)) {
-        TokenType op = advance().type;
-        // Inside an expression (e.g. if (a = b) or if (a equals b)), '=' acts as equality
-        if (op == TokenType::OP_ASSIGN) {
-            op = TokenType::OP_EQ;
+    while (true) {
+        if (check(TokenType::OP_IS_NULL) || check(TokenType::OP_IS_NOT_NULL)) {
+            TokenType op = advance().type;
+            auto node = std::make_unique<NullCheckExpr>();
+            node->line = expr->line;
+            node->col = expr->col;
+            node->operand = std::move(expr);
+            node->negated = (op == TokenType::OP_IS_NOT_NULL);
+            expr = std::move(node);
+            continue;
         }
-        ExprPtr right = parseComparison();
-        auto node = std::make_unique<BinaryExpr>();
-        node->line = expr->line;
-        node->col = expr->col;
-        node->op = op;
-        node->left = std::move(expr);
-        node->right = std::move(right);
-        expr = std::move(node);
+        if (check(TokenType::OP_NOT) && peek(1).type == TokenType::KW_NULL) {
+            advance(); // OP_NOT
+            advance(); // KW_NULL
+            auto node = std::make_unique<NullCheckExpr>();
+            node->line = expr->line;
+            node->col = expr->col;
+            node->operand = std::move(expr);
+            node->negated = true;
+            expr = std::move(node);
+            continue;
+        }
+        if (check(TokenType::OP_EQ) || check(TokenType::OP_NEQ) ||
+            check(TokenType::OP_STRICT_EQ) || check(TokenType::OP_STRICT_NEQ) ||
+            (!stopAtAssign_ && check(TokenType::OP_ASSIGN))) {
+            TokenType op = advance().type;
+            // Inside an expression (e.g. if (a = b) or if (a equals b)), '=' acts as equality
+            if (op == TokenType::OP_ASSIGN) {
+                op = TokenType::OP_EQ;
+            }
+            ExprPtr right = parseComparison();
+            auto node = std::make_unique<BinaryExpr>();
+            node->line = expr->line;
+            node->col = expr->col;
+            node->op = op;
+            node->left = std::move(expr);
+            node->right = std::move(right);
+            expr = std::move(node);
+            continue;
+        }
+        break;
     }
     return expr;
 }
@@ -497,6 +553,19 @@ ExprPtr Parser::parseFactor() {
 }
 
 ExprPtr Parser::parseUnary() {
+    if (check(TokenType::LPAREN) && isBuiltinTypeToken(peek(1).type) &&
+        peek(2).type == TokenType::RPAREN) {
+        const Token& lp = advance(); // '('
+        const Token& typeTok = advance();
+        advance(); // ')'
+        ExprPtr operand = parseUnary();
+        auto node = std::make_unique<CastExpr>();
+        node->line = lp.line;
+        node->col = lp.column;
+        node->targetType = canonicalTypeFromToken(typeTok);
+        node->operand = std::move(operand);
+        return node;
+    }
     if (check(TokenType::OP_NOT) || check(TokenType::OP_MINUS) ||
         check(TokenType::OP_PLUS_PLUS) || check(TokenType::OP_MINUS_MINUS)) {
         const Token& tok = advance();
@@ -633,6 +702,18 @@ ExprPtr Parser::parsePrimary() {
             } while (match(TokenType::COMMA));
         }
         expect(TokenType::RPAREN, "Expected ')' after constructor arguments");
+        return node;
+    }
+    if (isBuiltinTypeToken(peek().type) && peek(1).type == TokenType::LPAREN) {
+        const Token& typeTok = advance();
+        advance(); // '('
+        ExprPtr operand = parseExpression();
+        expect(TokenType::RPAREN, "Expected ')' after cast expression");
+        auto node = std::make_unique<CastExpr>();
+        node->line = typeTok.line;
+        node->col = typeTok.column;
+        node->targetType = canonicalTypeFromToken(typeTok);
+        node->operand = std::move(operand);
         return node;
     }
     if (match(TokenType::IDENT)) {

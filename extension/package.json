@@ -1,0 +1,35 @@
+{
+  "name": "o-language",
+  "displayName": "O Language",
+  "description": "Syntax highlighting and language support for the O programming language",
+  "version": "0.1.0",
+  "publisher": "o-lang",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "o",
+        "aliases": [
+          "O",
+          "o"
+        ],
+        "extensions": [
+          ".o"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "o",
+        "scopeName": "source.o",
+        "path": "./syntaxes/o.tmLanguage.json"
+      }
+    ]
+  }
+}

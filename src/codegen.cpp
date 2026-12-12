@@ -130,6 +130,23 @@ std::string CodeGenerator::inferExprType(
     if (auto* nc = dynamic_cast<const NullCoalesceExpr*>(expr)) {
         return inferExprType(nc->right.get(), env);
     }
+    if (dynamic_cast<const NullCheckExpr*>(expr)) {
+        return "bool";
+    }
+    if (auto* cast = dynamic_cast<const CastExpr*>(expr)) {
+        if (cast->targetType == "integer") return "long long";
+        if (cast->targetType == "float") return "double";
+        if (cast->targetType == "string") return "std::string";
+        if (cast->targetType == "boolean") return "bool";
+        std::ostringstream err;
+        err << "Type error at line " << cast->line << ": cannot cast to '"
+            << cast->targetType << "' (supported cast types: integer, float, string, boolean)";
+        throw std::runtime_error(err.str());
+    }
+    if (auto* u = dynamic_cast<const UnaryExpr*>(expr)) {
+        if (u->op == TokenType::OP_NOT) return "bool";
+        return inferExprType(u->operand.get(), env);
+    }
     return "auto";
 }
 
@@ -176,9 +193,11 @@ std::string CodeGenerator::inferBlockReturnType(
 
 void CodeGenerator::emitPreamble(std::ostringstream& out) const {
     out << "#include <chrono>\n"
+    << "#include <cstdio>\n"
         << "#include <iostream>\n"
         << "#include <memory>\n"
         << "#include <optional>\n"
+        << "#include <regex>\n"
         << "#include <sstream>\n"
         << "#include <stdexcept>\n"
         << "#include <string>\n"
@@ -198,6 +217,16 @@ void CodeGenerator::emitPreamble(std::ostringstream& out) const {
         << "        if (idx < 0 || static_cast<size_t>(idx) >= items.size()) {\n"
         << "            throw std::out_of_range(\"Array index out of bounds\");\n"
         << "        }\n"
+        << "        return items[static_cast<size_t>(idx)];\n"
+        << "    }\n"
+        << "    OValue& set(long long idx, OValue v) {\n"
+        << "        if (idx < 0) {\n"
+        << "            throw std::out_of_range(\"Array index out of bounds\");\n"
+        << "        }\n"
+        << "        if (static_cast<size_t>(idx) >= items.size()) {\n"
+        << "            items.resize(static_cast<size_t>(idx) + 1, OValue(nullptr));\n"
+        << "        }\n"
+        << "        items[static_cast<size_t>(idx)] = std::move(v);\n"
         << "        return items[static_cast<size_t>(idx)];\n"
         << "    }\n"
         << "};\n\n"
@@ -231,6 +260,61 @@ void CodeGenerator::emitPreamble(std::ostringstream& out) const {
         << "}\n"
         << "inline std::string o_to_string(const OValue& v) {\n"
         << "    return std::visit([](const auto& val) { return o_to_string(val); }, v);\n"
+        << "}\n\n"
+        << "inline std::string o_json_escape(const std::string& s) {\n"
+        << "    std::string out = \"\\\"\";\n"
+        << "    for (unsigned char c : s) {\n"
+        << "        switch (c) {\n"
+        << "            case '\"': out += \"\\\\\\\"\"; break;\n"
+        << "            case '\\\\': out += \"\\\\\\\\\"; break;\n"
+        << "            case '\\b': out += \"\\\\b\"; break;\n"
+        << "            case '\\f': out += \"\\\\f\"; break;\n"
+        << "            case '\\n': out += \"\\\\n\"; break;\n"
+        << "            case '\\r': out += \"\\\\r\"; break;\n"
+        << "            case '\\t': out += \"\\\\t\"; break;\n"
+        << "            default:\n"
+        << "                if (c < 0x20) {\n"
+        << "                    char buf[7];\n"
+        << "                    std::snprintf(buf, sizeof(buf), \"\\\\u%04x\", c);\n"
+        << "                    out += buf;\n"
+        << "                } else {\n"
+        << "                    out.push_back(static_cast<char>(c));\n"
+        << "                }\n"
+        << "                break;\n"
+        << "        }\n"
+        << "    }\n"
+        << "    out.push_back('\"');\n"
+        << "    return out;\n"
+        << "}\n"
+        << "inline std::string o_to_json(const std::string& v) { return o_json_escape(v); }\n"
+        << "inline std::string o_to_json(const char* v) { return v ? o_json_escape(std::string(v)) : std::string(\"null\"); }\n"
+        << "inline std::string o_to_json(bool v) { return v ? \"true\" : \"false\"; }\n"
+        << "inline std::string o_to_json(std::nullptr_t) { return \"null\"; }\n"
+        << "inline std::string o_to_json(const OValue& v);\n"
+        << "inline std::string o_to_json(const OArrayPtr& arr) {\n"
+        << "    if (!arr) return \"null\";\n"
+        << "    std::string out = \"[\";\n"
+        << "    for (size_t i = 0; i < arr->items.size(); ++i) {\n"
+        << "        if (i > 0) out += \",\";\n"
+        << "        out += o_to_json(arr->items[i]);\n"
+        << "    }\n"
+        << "    out += \"]\";\n"
+        << "    return out;\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline std::string o_to_json(const std::optional<T>& v) {\n"
+        << "    return v.has_value() ? o_to_json(*v) : \"null\";\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline std::string o_to_json(const std::shared_ptr<T>& v) {\n"
+        << "    return v ? v->o_to_json() : \"null\";\n"
+        << "}\n"
+        << "template <typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> && !std::is_same_v<T, bool>>>\n"
+        << "inline std::string o_to_json(T v) {\n"
+        << "    std::ostringstream ss; ss << v; return ss.str();\n"
+        << "}\n"
+        << "inline std::string o_to_json(const OValue& v) {\n"
+        << "    return std::visit([](const auto& val) { return o_to_json(val); }, v);\n"
         << "}\n\n"
         << "template <typename... Args>\n"
         << "inline OArrayPtr o_make_array(Args&&... args) {\n"
@@ -268,9 +352,64 @@ void CodeGenerator::emitPreamble(std::ostringstream& out) const {
         << "        return a + b;\n"
         << "    }\n"
         << "}\n\n"
+        << "inline bool o_is_null(std::nullptr_t) { return true; }\n"
+        << "template <typename T>\n"
+        << "inline bool o_is_null(const std::optional<T>& v) { return !v.has_value(); }\n"
+        << "template <typename T>\n"
+        << "inline bool o_is_null(const std::shared_ptr<T>& v) { return !v; }\n"
+        << "inline bool o_is_null(const OValue& v) {\n"
+        << "    return std::visit([](const auto& val) -> bool {\n"
+        << "        using V = std::decay_t<decltype(val)>;\n"
+        << "        if constexpr (std::is_same_v<V, std::nullptr_t>) return true;\n"
+        << "        else if constexpr (std::is_same_v<V, OArrayPtr>) return !val;\n"
+        << "        else return false;\n"
+        << "    }, v);\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline bool o_is_null(const T&) { return false; }\n\n"
+        << "inline bool o_not(std::nullptr_t) { return true; }\n"
+        << "template <typename T>\n"
+        << "inline bool o_not(const std::optional<T>& v) { return !v.has_value(); }\n"
+        << "template <typename T>\n"
+        << "inline bool o_not(const std::shared_ptr<T>& v) { return !v; }\n"
+        << "inline bool o_not(const OValue& v) {\n"
+        << "    return std::visit([](const auto& val) -> bool {\n"
+        << "        using V = std::decay_t<decltype(val)>;\n"
+        << "        if constexpr (std::is_same_v<V, std::nullptr_t>) return true;\n"
+        << "        else if constexpr (std::is_same_v<V, bool>) return !val;\n"
+        << "        else if constexpr (std::is_same_v<V, OArrayPtr>) return !val;\n"
+        << "        else if constexpr (std::is_same_v<V, std::string>) return val.empty();\n"
+        << "        else return !val;\n"
+        << "    }, v);\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline bool o_not(const T& v) { return !v; }\n\n"
+        << "template <typename A, typename B>\n"
+        << "inline bool o_eq(const A& a, const B& b) {\n"
+        << "    if constexpr (std::is_same_v<std::decay_t<A>, OValue>) {\n"
+        << "        return std::visit([&](const auto& val) { return o_eq(val, b); }, a);\n"
+        << "    } else if constexpr (std::is_same_v<std::decay_t<B>, OValue>) {\n"
+        << "        return std::visit([&](const auto& val) { return o_eq(a, val); }, b);\n"
+        << "    } else if constexpr (std::is_same_v<std::decay_t<A>, std::nullptr_t>) {\n"
+        << "        return o_is_null(b);\n"
+        << "    } else if constexpr (std::is_same_v<std::decay_t<B>, std::nullptr_t>) {\n"
+        << "        return o_is_null(a);\n"
+        << "    } else if constexpr (std::is_same_v<std::decay_t<A>, std::decay_t<B>>) {\n"
+        << "        return a == b;\n"
+        << "    } else if constexpr (std::is_arithmetic_v<std::decay_t<A>> && std::is_arithmetic_v<std::decay_t<B>> &&\n"
+        << "                         !std::is_same_v<std::decay_t<A>, bool> && !std::is_same_v<std::decay_t<B>, bool>) {\n"
+        << "        return a == b;\n"
+        << "    } else {\n"
+        << "        return false;\n"
+        << "    }\n"
+        << "}\n\n"
         << "template <typename A, typename B>\n"
         << "inline bool o_strict_eq(const A& a, const B& b) {\n"
-        << "    if constexpr (std::is_same_v<std::decay_t<A>, std::decay_t<B>>) {\n"
+        << "    if constexpr (std::is_same_v<std::decay_t<A>, std::nullptr_t>) {\n"
+        << "        return o_is_null(b);\n"
+        << "    } else if constexpr (std::is_same_v<std::decay_t<B>, std::nullptr_t>) {\n"
+        << "        return o_is_null(a);\n"
+        << "    } else if constexpr (std::is_same_v<std::decay_t<A>, std::decay_t<B>>) {\n"
         << "        return a == b;\n"
         << "    } else {\n"
         << "        return false;\n"
@@ -288,6 +427,107 @@ void CodeGenerator::emitPreamble(std::ostringstream& out) const {
         << "}\n"
         << "template <typename A, typename B>\n"
         << "inline A o_coalesce(const A& a, const B&) { return a; }\n\n"
+        << "inline long long o_cast_int(long long v) { return v; }\n"
+        << "inline long long o_cast_int(double v) { return static_cast<long long>(v); }\n"
+        << "inline long long o_cast_int(bool v) { return v ? 1LL : 0LL; }\n"
+        << "inline long long o_cast_int(std::nullptr_t) {\n"
+        << "    throw std::runtime_error(\"Cannot cast null to integer\");\n"
+        << "}\n"
+        << "inline long long o_cast_int(const std::string& s) {\n"
+        << "    static const std::regex intRe(\"^[+-]?[0-9]+$\");\n"
+        << "    if (!std::regex_match(s, intRe)) {\n"
+        << "        throw std::runtime_error(\"Cannot cast string '\" + s + \"' to integer: invalid numeric format\");\n"
+        << "    }\n"
+        << "    return std::stoll(s);\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline long long o_cast_int(const std::optional<T>& v) {\n"
+        << "    if (!v.has_value()) throw std::runtime_error(\"Cannot cast null to integer\");\n"
+        << "    return o_cast_int(*v);\n"
+        << "}\n"
+        << "inline long long o_cast_int(const OValue& v) {\n"
+        << "    return std::visit([](const auto& val) -> long long {\n"
+        << "        using V = std::decay_t<decltype(val)>;\n"
+        << "        if constexpr (std::is_same_v<V, long long> || std::is_same_v<V, double> ||\n"
+        << "                      std::is_same_v<V, bool> || std::is_same_v<V, std::string> ||\n"
+        << "                      std::is_same_v<V, std::nullptr_t>) {\n"
+        << "            return o_cast_int(val);\n"
+        << "        } else {\n"
+        << "            throw std::runtime_error(\"Cannot cast array to integer\");\n"
+        << "        }\n"
+        << "    }, v);\n"
+        << "}\n\n"
+        << "inline double o_cast_float(double v) { return v; }\n"
+        << "inline double o_cast_float(long long v) { return static_cast<double>(v); }\n"
+        << "inline double o_cast_float(bool v) { return v ? 1.0 : 0.0; }\n"
+        << "inline double o_cast_float(std::nullptr_t) {\n"
+        << "    throw std::runtime_error(\"Cannot cast null to float\");\n"
+        << "}\n"
+        << "inline double o_cast_float(const std::string& s) {\n"
+        << "    static const std::regex floatRe(\"^[+-]?([0-9]+(\\\\.[0-9]+)?|\\\\.[0-9]+)$\");\n"
+        << "    if (!std::regex_match(s, floatRe)) {\n"
+        << "        throw std::runtime_error(\"Cannot cast string '\" + s + \"' to float: invalid numeric format\");\n"
+        << "    }\n"
+        << "    return std::stod(s);\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline double o_cast_float(const std::optional<T>& v) {\n"
+        << "    if (!v.has_value()) throw std::runtime_error(\"Cannot cast null to float\");\n"
+        << "    return o_cast_float(*v);\n"
+        << "}\n"
+        << "inline double o_cast_float(const OValue& v) {\n"
+        << "    return std::visit([](const auto& val) -> double {\n"
+        << "        using V = std::decay_t<decltype(val)>;\n"
+        << "        if constexpr (std::is_same_v<V, long long> || std::is_same_v<V, double> ||\n"
+        << "                      std::is_same_v<V, bool> || std::is_same_v<V, std::string> ||\n"
+        << "                      std::is_same_v<V, std::nullptr_t>) {\n"
+        << "            return o_cast_float(val);\n"
+        << "        } else {\n"
+        << "            throw std::runtime_error(\"Cannot cast array to float\");\n"
+        << "        }\n"
+        << "    }, v);\n"
+        << "}\n\n"
+        << "template <typename T>\n"
+        << "inline std::string o_cast_string(const T& v) { return o_to_string(v); }\n\n"
+        << "template <typename T>\n"
+        << "inline std::string o_interp_to_string(const T& v);\n"
+        << "inline std::string o_interp_to_string(const OArrayPtr& arr) { return o_to_json(arr); }\n"
+        << "template <typename T>\n"
+        << "inline std::string o_interp_to_string(const std::shared_ptr<T>& v) { return o_to_json(v); }\n"
+        << "template <typename T>\n"
+        << "inline std::string o_interp_to_string(const std::optional<T>& v) {\n"
+        << "    return v.has_value() ? o_interp_to_string(*v) : \"null\";\n"
+        << "}\n"
+        << "inline std::string o_interp_to_string(const OValue& v) {\n"
+        << "    return std::visit([](const auto& val) -> std::string {\n"
+        << "        using V = std::decay_t<decltype(val)>;\n"
+        << "        if constexpr (std::is_same_v<V, OArrayPtr>) {\n"
+        << "            return o_to_json(val);\n"
+        << "        } else {\n"
+        << "            return o_cast_string(val);\n"
+        << "        }\n"
+        << "    }, v);\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline std::string o_interp_to_string(const T& v) { return o_cast_string(v); }\n\n"
+        << "inline bool o_cast_bool(bool v) { return v; }\n"
+        << "inline bool o_cast_bool(long long v) { return v != 0; }\n"
+        << "inline bool o_cast_bool(double v) { return v != 0.0; }\n"
+        << "inline bool o_cast_bool(std::nullptr_t) { return false; }\n"
+        << "inline bool o_cast_bool(const std::string& s) {\n"
+        << "    return !s.empty() && s != \"false\" && s != \"0\";\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline bool o_cast_bool(const std::optional<T>& v) {\n"
+        << "    return v.has_value() ? o_cast_bool(*v) : false;\n"
+        << "}\n"
+        << "template <typename T>\n"
+        << "inline bool o_cast_bool(const std::shared_ptr<T>& v) {\n"
+        << "    return static_cast<bool>(v);\n"
+        << "}\n"
+        << "inline bool o_cast_bool(const OValue& v) {\n"
+        << "    return std::visit([](const auto& val) -> bool { return o_cast_bool(val); }, v);\n"
+        << "}\n\n"
         << "} // namespace\n\n";
 }
 
@@ -406,6 +646,18 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
         currentReturnOType_.clear();
         out << "    }\n";
     }
+
+    out << "public:\n"
+        << "    std::string o_to_json() const {\n"
+        << "        std::string out = \"{\";\n";
+    for (size_t i = 0; i < cls.fields.size(); ++i) {
+        if (i > 0) out << "        out += \",\";\n";
+        out << "        out += \"\\\"" << escapeCppString(cls.fields[i].name) << "\\\":\" + ::o_to_json(this->"
+            << cls.fields[i].name << ");\n";
+    }
+    out << "        out += \"}\";\n"
+        << "        return out;\n"
+        << "    }\n";
 
     out << "};\n\n";
     currentClass_.clear();
@@ -540,6 +792,41 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
             out << "\n";
             emitStmt(out, ws->body.get(), indent + 1, env);
         }
+    } else if (auto* fes = dynamic_cast<const ForEachStmt*>(stmt)) {
+        std::string arrVar = "o_arr_" + std::to_string(tempCounter_++);
+        out << indentStr(indent) << "if (auto " << arrVar << " = "
+            << emitExpr(fes->collection.get(), env) << ") {\n";
+        std::unordered_map<std::string, std::string> innerEnv = env;
+        std::string itemVar = "o_it_" + std::to_string(tempCounter_++);
+        out << indentStr(indent + 1) << "for (const auto& " << itemVar << " : "
+            << arrVar << "->items) {\n";
+        if (fes->itemType.empty()) {
+            innerEnv[fes->itemName] = "OValue";
+            out << indentStr(indent + 2) << "OValue " << fes->itemName << " = " << itemVar << ";\n";
+        } else {
+            std::string cType = mapType(fes->itemType);
+            innerEnv[fes->itemName] = cType;
+            std::string castFn;
+            if (fes->itemType == "integer") castFn = "o_cast_int";
+            else if (fes->itemType == "float") castFn = "o_cast_float";
+            else if (fes->itemType == "string") castFn = "o_cast_string";
+            else if (fes->itemType == "boolean") castFn = "o_cast_bool";
+            else {
+                throw std::runtime_error("Unsupported loop item type '" + fes->itemType +
+                                         "' at line " + std::to_string(fes->line));
+            }
+            out << indentStr(indent + 2) << cType << " " << fes->itemName
+                << " = " << castFn << "(" << itemVar << ");\n";
+        }
+        if (auto* fb = dynamic_cast<const BlockStmt*>(fes->body.get())) {
+            for (const auto& s : fb->statements) {
+                emitStmt(out, s.get(), indent + 2, innerEnv);
+            }
+        } else {
+            emitStmt(out, fes->body.get(), indent + 2, innerEnv);
+        }
+        out << indentStr(indent + 1) << "}\n";
+        out << indentStr(indent) << "}\n";
     } else if (auto* blk = dynamic_cast<const BlockStmt*>(stmt)) {
         emitBlock(out, blk, indent, env);
     } else if (auto* es = dynamic_cast<const ExprStmt*>(stmt)) {
@@ -604,7 +891,7 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
                         cppExpr.push_back(ch);
                     }
                 }
-                ss << "o_to_string(" << cppExpr << ")";
+                ss << "o_interp_to_string(" << cppExpr << ")";
             } else {
                 ss << "std::string(\"" << escapeCppString(is->parts[idx].text) << "\")";
             }
@@ -619,9 +906,11 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
         return "shared_from_this()";
     }
     if (auto* u = dynamic_cast<const UnaryExpr*>(expr)) {
+        if (u->op == TokenType::OP_NOT) {
+            return "o_not(" + emitExpr(u->operand.get(), env) + ")";
+        }
         std::string opStr;
         switch (u->op) {
-            case TokenType::OP_NOT: opStr = "!"; break;
             case TokenType::OP_MINUS: opStr = "-"; break;
             case TokenType::OP_PLUS_PLUS: opStr = "++"; break;
             case TokenType::OP_MINUS_MINUS: opStr = "--"; break;
@@ -635,6 +924,24 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
         std::string r = emitExpr(b->right.get(), env);
         if (b->op == TokenType::OP_PLUS) {
             return "o_add(" + l + ", " + r + ")";
+        }
+        if (b->op == TokenType::OP_EQ) {
+            if (dynamic_cast<const NullLitExpr*>(b->right.get())) {
+                return "o_is_null(" + l + ")";
+            }
+            if (dynamic_cast<const NullLitExpr*>(b->left.get())) {
+                return "o_is_null(" + r + ")";
+            }
+            return "o_eq(" + l + ", " + r + ")";
+        }
+        if (b->op == TokenType::OP_NEQ) {
+            if (dynamic_cast<const NullLitExpr*>(b->right.get())) {
+                return "(!o_is_null(" + l + "))";
+            }
+            if (dynamic_cast<const NullLitExpr*>(b->left.get())) {
+                return "(!o_is_null(" + r + "))";
+            }
+            return "(!o_eq(" + l + ", " + r + "))";
         }
         if (b->op == TokenType::OP_STRICT_EQ) {
             return "o_strict_eq(" + l + ", " + r + ")";
@@ -667,6 +974,21 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
     if (auto* nc = dynamic_cast<const NullCoalesceExpr*>(expr)) {
         return "o_coalesce(" + emitExpr(nc->left.get(), env) + ", " +
                emitExpr(nc->right.get(), env) + ")";
+    }
+    if (auto* nchk = dynamic_cast<const NullCheckExpr*>(expr)) {
+        std::string inner = emitExpr(nchk->operand.get(), env);
+        return nchk->negated ? ("(!o_is_null(" + inner + "))") : ("o_is_null(" + inner + ")");
+    }
+    if (auto* cast = dynamic_cast<const CastExpr*>(expr)) {
+        std::string inner = emitExpr(cast->operand.get(), env);
+        if (cast->targetType == "integer") return "o_cast_int(" + inner + ")";
+        if (cast->targetType == "float") return "o_cast_float(" + inner + ")";
+        if (cast->targetType == "string") return "o_cast_string(" + inner + ")";
+        if (cast->targetType == "boolean") return "o_cast_bool(" + inner + ")";
+        std::ostringstream err;
+        err << "Type error at line " << cast->line << ": cannot cast to '"
+            << cast->targetType << "' (supported cast types: integer, float, string, boolean)";
+        throw std::runtime_error(err.str());
     }
     if (auto* inp = dynamic_cast<const InputExpr*>(expr)) {
         if (inp->prompt) {
@@ -724,6 +1046,11 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
                emitExpr(idx->index.get(), env) + "]";
     }
     if (auto* a = dynamic_cast<const AssignExpr*>(expr)) {
+        if (auto* idx = dynamic_cast<const IndexExpr*>(a->target.get())) {
+            return "(" + emitExpr(idx->target.get(), env) + "->set(" +
+                   emitExpr(idx->index.get(), env) + ", " +
+                   emitExpr(a->value.get(), env) + "))";
+        }
         if (auto* v = dynamic_cast<const VarExpr*>(a->target.get())) {
             auto it = env.find(v->name);
             if (it != env.end()) {
@@ -739,6 +1066,7 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
 std::string CodeGenerator::generate(const Program& program) {
     classes_.clear();
     fnReturnTypes_.clear();
+    tempCounter_ = 0;
 
     for (const auto& cls : program.classes) {
         classes_[cls.name] = &cls;

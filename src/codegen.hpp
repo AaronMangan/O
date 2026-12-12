@@ -18,6 +18,7 @@ private:
     std::string currentClass_;
     std::unordered_set<std::string> currentClassMethods_;
     std::string currentReturnOType_;
+    size_t tempCounter_ = 0;
 
     std::string mapType(const std::string& oType) const;
     std::string cppToOType(const std::string& cppType) const;

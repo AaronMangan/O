@@ -10,6 +10,7 @@ enum class TokenType {
     KW_SET,
     KW_FUNCTION,
     KW_WHILE,
+    KW_FOR,
     KW_PRINT,
     KW_INPUT,
     KW_WAIT,
@@ -54,6 +55,8 @@ enum class TokenType {
     OP_AND,
     OP_OR,
     OP_NULL_COALESCE,
+    OP_IS_NULL,
+    OP_IS_NOT_NULL,
     OP_QUESTION,
     OP_COLON,
 
@@ -90,6 +93,7 @@ inline std::string tokenTypeName(TokenType t) {
         case TokenType::KW_SET: return "set";
         case TokenType::KW_FUNCTION: return "function";
         case TokenType::KW_WHILE: return "while";
+        case TokenType::KW_FOR: return "for";
         case TokenType::KW_PRINT: return "print";
         case TokenType::KW_INPUT: return "input";
         case TokenType::KW_WAIT: return "wait";
@@ -130,6 +134,8 @@ inline std::string tokenTypeName(TokenType t) {
         case TokenType::OP_AND: return "&&";
         case TokenType::OP_OR: return "||";
         case TokenType::OP_NULL_COALESCE: return "??";
+        case TokenType::OP_IS_NULL: return "is null";
+        case TokenType::OP_IS_NOT_NULL: return "is not null";
         case TokenType::OP_QUESTION: return "?";
         case TokenType::OP_COLON: return ":";
         case TokenType::LPAREN: return "(";

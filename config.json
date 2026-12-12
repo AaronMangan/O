@@ -13,7 +13,8 @@
             "say", "output"
         ],
         "input": ["inp", "read", "ask"],
-        "wait": ["pause", "sleep"]
+        "wait": ["pause", "sleep"],
+        "for": ["foreach", "loop"]
     },
     "variables": {
         "types": {
@@ -22,7 +23,8 @@
             "string": ["str", "text"],
             "boolean": ["bool", "flag"],
             "array": ["list", "arr"],
-            "object": ["dict", "map"]
+            "object": ["dict", "map"],
+            "null": ["none", "nil", "empty"]
         }
     },
     "operators": {

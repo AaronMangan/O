@@ -4,26 +4,29 @@
  * Demonstrates:
  *  - Line & block comments
  *  - File inclusion (include)
- *  - Strictly typed variables & config.json aliases
- *  - Hard strings (") vs @-interpolated strings (' and `)
- *  - Operators (+, -, *, /, ++, --, ? :, ??, comparisons)
- *  - Conditionals (if / where, else / otherwise) & loops (while / until)
- *  - Functions with inferred & explicit return types
- *  - OOP classes, constructors, properties, and methods
+ *  - Strictly typed variables & config.json keyword/type aliases
+ *  - Strings: hard literals ("), @-interpolation (' and `), escaping (\@), concatenation, JSON substitution
  *  - Heterogeneous arrays (.push, .length, indexing)
+ *  - OOP classes, constructors, properties, and methods (. and ->)
+ *  - Null operators (??, is null, is not null, not null)
+ *  - Type casting: (type)expr and type(expr) with regex-checked numeric strings
+ *  - Arithmetic, ternary (? :), and comparison operators
+ *  - Conditionals (if / where, else / otherwise)
+ *  - Loops: counter loops (while / until) & array loops (for / foreach / loop)
+ *  - Functions with explicit, inferred, and recursive return types
  *  - wait (milliseconds) and input (interactive mode)
  */
 
 include "./player.o";
 
-// Typed function with explicit return type
+// Explicit return type with config.json operator aliases
 func calculateScore(integer base, integer bonus) : integer {
     return (base multiple 2) plus bonus;
 }
 
-// Function with @-interpolation
+// Inferred void procedure with @-interpolation
 procedure describePlayer(object p, integer score) {
-    say `Player: @{p.name}, Age: @{p.age}, Score: @score`;
+    say `Player: @{p->name}, Age: @{p.age}, Score: @score`;
 }
 
 // Recursive function
@@ -46,27 +49,42 @@ function main(string mode) {
     print "=== " + title + " ===";
     print 'Version: @subtitle (Active: @active, Debug: @debug)';
     print "Hard literal: @title is NOT interpolated";
+    print 'Escaped at-sign: \@title | Concatenated: ' + ("Lvl " + level + ", Mult " + multiplier);
 
     // 2. Heterogeneous array & methods
     array starterGear = ["Wooden Sword", 10, true, 1.5];
     starterGear.push("Health Potion");
     starterGear[1] = 25;
 
-    // 3. OOP: instantiate Player from included ./player.o
+    // 3. OOP: instantiate Player from included ./player.o & JSON interpolation
     object hero = new Player("Aaron", 28, starterGear);
     integer score = calculateScore(50, 25);
     describePlayer(hero, score);
 
-    output `Inventory (@{hero.getInventory().length()} items): @{hero.getInventory()}`;
+    output `Inventory (@{hero->getInventory().length()} items): @{hero.getInventory()}`;
+    say `Hero JSON: @hero`;
     say `Primary item: @{starterGear[0]}, Gold: @{starterGear[1]}`;
 
-    // 4. Operators: ternary (? :), nullish coalescing (??), and strict comparisons
+    // 4. Null operators (??, is null, is not null, not null)
     set nickname = null;
+    where (nickname is null) {
+        print "Nickname is unset; using fallback.";
+    }
     string display = nickname ?? "Wanderer";
-    string rank = score greater than or equal 100 ? "Hero" : "Novice";
-    print `Alias: @display | Rank: @rank | Fact(5): @{factorial(5)}`;
+    nickname = display;
+    where (nickname is not null && hero not null) {
+        string rank = score greater than or equal 100 ? "Hero" : "Novice";
+        print `Alias: @nickname | Rank: @rank | Fact(5): @{factorial(5)}`;
+    }
 
-    // 5. Conditionals & loops with config.json aliases
+    // 5. Type casting: type(expr) and (type)expr
+    integer bonusPoints = integer("250");
+    float critRate = (float) "1.25";
+    string scoreText = string(score plus bonusPoints);
+    boolean hasBonus = (bool) 1;
+    print `Cast Demo -> Total: @scoreText | Crit: @critRate | Bonus: @hasBonus`;
+
+    // 6. Conditionals & loops (while / until counter loop + for / foreach / loop array loops)
     where (level strictly is 1 && lives is not 0) {
         level increment;
         lives decrement;
@@ -81,10 +99,30 @@ function main(string mode) {
     }
     print `Multiplier: @{multiplier * bonusFactor}, Ticks: @ticks`;
 
-    // 6. Pause execution (milliseconds)
+    array quests = ["Slay Goblin", "Find Relic", "Save Village"];
+    foreach (quests as quest) {
+        where (quest is "Find Relic") {
+            print `  * Priority Quest: @quest`;
+        } otherwise {
+            print `  - Quest: @quest`;
+        }
+    }
+
+    array bonusDrops = ["15", "30", "5"];
+    integer dropTotal = 0;
+    loop (bonusDrops as integer drop) {
+        dropTotal = dropTotal plus drop;
+    }
+    print `Total bonus drops: @dropTotal`;
+
+    for (["fire", "ice"] as string elem) {
+        print `Elemental buff: @elem`;
+    }
+
+    // 7. Pause execution (milliseconds)
     wait 10;
 
-    // 7. Optional interactive input when run with: ./basic interactive
+    // 8. Optional interactive input: ./basic interactive
     where (mode is "interactive") {
         set command = ask "Enter a command: ";
         print `You entered: @command`;

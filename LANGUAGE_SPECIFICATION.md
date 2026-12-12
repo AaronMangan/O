@@ -74,3 +74,23 @@ if (name == 'Jasper') {
 Classes have:
     - Properties: of the same types as variables, defined as those types (see basic.o)
     - Are assigned with the . operator (which may then be aliases to -> for example)
+
+## Looping
+
+Two types of lops should be support:
+
+### Counter loop
+
+```o
+    until (index = 3) {
+        index++;
+    }
+```
+
+### Object loop
+
+```o
+    foreach(fruits as fruit) {
+        // fruit is accessible to interact with.
+    }
+```

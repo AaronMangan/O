@@ -71,6 +71,7 @@ LanguageConfig LanguageConfig::defaults() {
     cfg.registerAlias("set", TokenType::KW_SET);
     cfg.registerAlias("function", TokenType::KW_FUNCTION);
     cfg.registerAlias("while", TokenType::KW_WHILE);
+    cfg.registerAlias("for", TokenType::KW_FOR);
     cfg.registerAlias("print", TokenType::KW_PRINT);
     cfg.registerAlias("input", TokenType::KW_INPUT);
     cfg.registerAlias("wait", TokenType::KW_WAIT);
@@ -115,6 +116,8 @@ LanguageConfig LanguageConfig::defaults() {
     cfg.registerAlias("&&", TokenType::OP_AND);
     cfg.registerAlias("||", TokenType::OP_OR);
     cfg.registerAlias("??", TokenType::OP_NULL_COALESCE);
+    cfg.registerAlias("is null", TokenType::OP_IS_NULL);
+    cfg.registerAlias("is not null", TokenType::OP_IS_NOT_NULL);
     cfg.registerAlias(".", TokenType::DOT);
 
     return cfg;
@@ -130,6 +133,7 @@ void LanguageConfig::loadFromJsonString(const std::string& jsonStr) {
         {"set", TokenType::KW_SET},
         {"function", TokenType::KW_FUNCTION},
         {"while", TokenType::KW_WHILE},
+        {"for", TokenType::KW_FOR},
         {"print", TokenType::KW_PRINT},
         {"input", TokenType::KW_INPUT},
         {"wait", TokenType::KW_WAIT},
@@ -170,6 +174,8 @@ void LanguageConfig::loadFromJsonString(const std::string& jsonStr) {
         {"&&", TokenType::OP_AND},
         {"||", TokenType::OP_OR},
         {"??", TokenType::OP_NULL_COALESCE},
+        {"is null", TokenType::OP_IS_NULL},
+        {"is not null", TokenType::OP_IS_NOT_NULL},
         {".", TokenType::DOT},
     };
 

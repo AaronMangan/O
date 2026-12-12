@@ -366,4 +366,235 @@ EOF
 out_arrow="$("$TMP_DIR/arrow_dot")"
 assert_eq $'Crate\nCrate\nBox: Crate' "$out_arrow" "dot operator alias ->"
 
+# 13. Test null check / predicate operators (is null, is not null, not null, == null, != null, === null, !== null)
+cat > "$TMP_DIR/null_ops.o" <<'EOF'
+class Node {
+    public string label;
+    public function Node(string l) {
+        this.label = l;
+    }
+}
+
+function main() {
+    set maybe = null;
+    boolean wasNull = maybe is null;
+    print wasNull;
+    print maybe == null;
+    print maybe === null;
+    print null is maybe;
+    print not null;
+
+    maybe = "ready";
+    print maybe is not null;
+    print maybe not null;
+    print maybe != null;
+    print maybe !== null;
+
+    string s = "";
+    integer n = 0;
+    print s is null;
+    print n is null;
+    print s is not null;
+    print n not null;
+
+    array items = [1, null, "ok"];
+    print items[0] is not null;
+    print items[1] is null;
+    print items[2] not null;
+
+    object node = new Node("root");
+    print node is not null;
+    node = null;
+    print node is null;
+}
+EOF
+
+"$OC" "$TMP_DIR/null_ops.o" -c config.json -o "$TMP_DIR/null_ops"
+out_null_ops="$("$TMP_DIR/null_ops")"
+expected_null_ops=$'true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue'
+assert_eq "$expected_null_ops" "$out_null_ops" "null check / predicate operators"
+
+# 14. Test null check operators with default config (no -c) and custom config.json aliases
+"$OC" "$TMP_DIR/null_ops.o" -o "$TMP_DIR/null_ops_default"
+out_null_default="$("$TMP_DIR/null_ops_default")"
+assert_eq "$expected_null_ops" "$out_null_default" "null check operators with default config"
+
+cat > "$TMP_DIR/null_alias_config.json" <<'EOF'
+{
+    "comparison": {
+        "is null": ["isnull"],
+        "is not null": ["exists"]
+    }
+}
+EOF
+
+cat > "$TMP_DIR/null_alias.o" <<'EOF'
+function main() {
+    set v = null;
+    if (v isnull) {
+        print "missing";
+    }
+    v = "present";
+    if (v exists) {
+        print "present";
+    }
+}
+EOF
+
+"$OC" "$TMP_DIR/null_alias.o" -c "$TMP_DIR/null_alias_config.json" -o "$TMP_DIR/null_alias"
+out_null_alias="$("$TMP_DIR/null_alias")"
+assert_eq $'missing\npresent' "$out_null_alias" "custom config.json aliases for is null / is not null"
+
+# 15. Test type casting (both (type)expr and type(expr), including aliases and regex validation)
+cat > "$TMP_DIR/cast_ok.o" <<'EOF'
+function main() {
+    integer a = integer("42");
+    int b = (int) "-7";
+    float c = float("3.5");
+    decimal d = (decimal) "-0.25";
+    integer e = (integer) 3.9;
+    string s = string(123);
+    str s2 = (str) true;
+    boolean b1 = boolean(1);
+    bool b2 = (bool) "false";
+    flag b3 = flag("true");
+
+    array mixed = ["99", 4.5];
+    integer fromArr = (integer) mixed[0];
+
+    print a + b;
+    print c + d;
+    print e;
+    print s + ":" + s2;
+    print b1;
+    print b2;
+    print b3;
+    print fromArr + 1;
+}
+EOF
+
+"$OC" "$TMP_DIR/cast_ok.o" -c config.json -o "$TMP_DIR/cast_ok"
+out_cast_ok="$("$TMP_DIR/cast_ok")"
+expected_cast_ok=$'35\n3.25\n3\n123:true\ntrue\nfalse\ntrue\n100'
+assert_eq "$expected_cast_ok" "$out_cast_ok" "valid type casts"
+
+# 16. Test invalid string-to-integer cast fails regex check at runtime
+cat > "$TMP_DIR/cast_bad_int.o" <<'EOF'
+function main() {
+    integer x = integer("12abc");
+    print x;
+}
+EOF
+
+"$OC" "$TMP_DIR/cast_bad_int.o" -c config.json -o "$TMP_DIR/cast_bad_int"
+if "$TMP_DIR/cast_bad_int" >/dev/null 2>&1; then
+    echo "FAIL [cast_bad_int]: expected runtime failure for non-numeric string"
+    exit 1
+fi
+echo "PASS: invalid string-to-integer cast rejected by regex"
+
+# 17. Test invalid string-to-float cast fails regex check at runtime
+cat > "$TMP_DIR/cast_bad_float.o" <<'EOF'
+function main() {
+    float x = (float) "12.3.4";
+    print x;
+}
+EOF
+
+"$OC" "$TMP_DIR/cast_bad_float.o" -c config.json -o "$TMP_DIR/cast_bad_float"
+if "$TMP_DIR/cast_bad_float" >/dev/null 2>&1; then
+    echo "FAIL [cast_bad_float]: expected runtime failure for invalid float string"
+    exit 1
+fi
+echo "PASS: invalid string-to-float cast rejected by regex"
+
+# 18. Test variable substitution casts primitives to string and arrays/objects to JSON
+cat > "$TMP_DIR/interp_json.o" <<'EOF'
+class Meta {
+    public string tag;
+    public integer version;
+    public function Meta(string t, integer v) {
+        this.tag = t;
+        this.version = v;
+    }
+}
+
+class Profile {
+    public string name;
+    private integer level;
+    public array tags;
+    public Meta meta;
+
+    public function Profile(string n, integer l, array t, Meta m) {
+        this.name = n;
+        this.level = l;
+        this.tags = t;
+        this.meta = m;
+    }
+}
+
+function main() {
+    integer count = 7;
+    boolean ok = true;
+    set missing = null;
+    array items = ["sword", 42, false, null, [1, "a\"b"]];
+    object meta = new Meta("alpha", 2);
+    object prof = new Profile("Aaron", 10, items, meta);
+
+    print `count=@count ok=@ok missing=@missing`;
+    print `items=@items`;
+    print `prof=@prof`;
+}
+EOF
+
+"$OC" "$TMP_DIR/interp_json.o" -c config.json -o "$TMP_DIR/interp_json"
+out_interp_json="$("$TMP_DIR/interp_json")"
+expected_interp_json=$'count=7 ok=true missing=null\nitems=["sword",42,false,null,[1,"a\\"b"]]\nprof={"name":"Aaron","level":10,"tags":["sword",42,false,null,[1,"a\\"b"]],"meta":{"tag":"alpha","version":2}}'
+assert_eq "$expected_interp_json" "$out_interp_json" "variable substitution string cast and JSON for array/object"
+
+# 19. Test array index assignment auto-grows array (including sparse indices)
+cat > "$TMP_DIR/array_grow.o" <<'EOF'
+function main() {
+    set array fruits = [];
+    fruits[0] = "apple";
+    fruits[1] = "banana";
+    fruits[3] = "date";
+    print `fruits=@fruits`;
+    print fruits.length();
+}
+EOF
+
+"$OC" "$TMP_DIR/array_grow.o" -c config.json -o "$TMP_DIR/array_grow"
+out_array_grow="$("$TMP_DIR/array_grow")"
+assert_eq $'fruits=["apple","banana",null,"date"]\n4' "$out_array_grow" "array index assignment auto-grow"
+
+# 20. Test for / foreach / loop array iteration
+cat > "$TMP_DIR/for_loop.o" <<'EOF'
+function main() {
+    array fruits = ["apple", "banana", "cherry"];
+    foreach (fruits as fruit) {
+        if (fruit is "banana") {
+            print `found: @fruit`;
+        } else {
+            print fruit;
+        }
+    }
+
+    for ([10, 20] as n) {
+        print n;
+    }
+
+    array nums = ["1", "2"];
+    integer total = 0;
+    loop (nums as integer v) {
+        total = total + v;
+    }
+    print total;
+}
+EOF
+
+"$OC" "$TMP_DIR/for_loop.o" -c config.json -o "$TMP_DIR/for_loop"
+out_for_loop="$("$TMP_DIR/for_loop")"
+assert_eq $'apple\nfound: banana\ncherry\n10\n20\n3' "$out_for_loop" "for / foreach / loop array iteration"
+
 echo "All tests passed!"

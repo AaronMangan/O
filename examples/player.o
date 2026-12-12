@@ -1,5 +1,5 @@
 /**
- *
+ * Player Class, contains all the required information for a player.
  *
  */
 class Player
