@@ -86,6 +86,8 @@
             "0": { "name": "punctuation.definition.template-expression.end.o" }
           },
           "patterns": [
+            { "include": "#types" },
+            { "include": "#constants" },
             { "include": "#numbers" },
             { "include": "#calls" },
             { "include": "#operators" },
@@ -109,7 +111,7 @@
       "patterns": [
         {
           "name": "keyword.control.o",
-          "match": "\\b(if|where|else|otherwise|while|until|return|include)\\b"
+          "match": "\\b(if|where|else|otherwise|while|until|for|foreach|loop|return|include)\\b"
         },
         {
           "name": "keyword.declaration.o",
@@ -124,8 +126,8 @@
           "match": "\\b(print|say|output|input|inp|read|ask|wait|pause|sleep)\\b"
         },
         {
-          "name": "keyword.operator.word.o",
-          "match": "\\b(greater than or equal|less than or equal|strictly is|strinctly is not|is not|greater than|less than|plus|add|minus|take|multiple|times|divide|increment|decrement|equals|equal|as|is|gt|lt|gte|lte|not)\\b"
+          "name": "keyword.other.o",
+          "match": "\\b(greater than or equal|less than or equal|strinctly is not|strictly is|is not null|is null|not null|is not|greater than|less than|plus|add|minus|take|multiple|times|divide|increment|decrement|equals|equal|as|is|gt|lt|gte|lte|not)\\b"
         }
       ]
     },
@@ -145,7 +147,7 @@
         },
         {
           "name": "constant.language.null.o",
-          "match": "\\bnull\\b"
+          "match": "\\b(null|none|nil|empty)\\b"
         }
       ]
     },

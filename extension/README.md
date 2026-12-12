@@ -2,6 +2,8 @@
 
 Provides syntax highlighting and language configuration (comments, brackets, auto-closing pairs) for the **O** programming language (`.o` files).
 
+It also reads your workspace's `config.json` (and watches it for changes) to dynamically apply custom keyword, type, operator, and comment aliases to code highlighting via semantic tokens.
+
 ## Installing Locally
 
 Symlink the `extension` folder into your VS Code extensions directory:

@@ -7,6 +7,10 @@
   "engines": {
     "vscode": "^1.75.0"
   },
+  "activationEvents": [
+    "onLanguage:o"
+  ],
+  "main": "./extension.js",
   "categories": [
     "Programming Languages"
   ],
