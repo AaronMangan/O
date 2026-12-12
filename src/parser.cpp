@@ -100,6 +100,17 @@ Program Parser::parseProgram() {
 FunctionDecl Parser::parseFunction(bool isPublic) {
     FunctionDecl fn;
     fn.isPublic = isPublic;
+
+    // Support optional return type before function/method name: e.g. `method string getName()`
+    if (isBuiltinTypeToken(peek().type)) {
+        fn.returnType = canonicalTypeFromToken(advance());
+    } else if (peek().type == TokenType::KW_THIS) {
+        advance();
+        fn.returnType = "this";
+    } else if (peek().type == TokenType::IDENT && peek(1).type == TokenType::IDENT) {
+        fn.returnType = advance().lexeme;
+    }
+
     const Token& nameTok = expect(TokenType::IDENT, "Expected function name");
     fn.name = nameTok.lexeme;
     fn.line = nameTok.line;
@@ -127,6 +138,8 @@ FunctionDecl Parser::parseFunction(bool isPublic) {
     if (match(TokenType::OP_COLON)) {
         if (isBuiltinTypeToken(peek().type)) {
             fn.returnType = canonicalTypeFromToken(advance());
+        } else if (match(TokenType::KW_THIS)) {
+            fn.returnType = "this";
         } else {
             const Token& retTok = expect(TokenType::IDENT, "Expected return type after ':'");
             fn.returnType = retTok.lexeme;
@@ -361,14 +374,17 @@ StmtPtr Parser::parseExprOrAssignStmt() {
     bool isLvalue = dynamic_cast<VarExpr*>(lhs.get()) ||
                     dynamic_cast<MemberExpr*>(lhs.get()) ||
                     dynamic_cast<IndexExpr*>(lhs.get());
-    if (isLvalue && (match(TokenType::OP_ASSIGN) || match(TokenType::OP_EQ))) {
+    if (isLvalue && (match(TokenType::OP_ASSIGN) || match(TokenType::OP_EQ) ||
+                     match(TokenType::OP_PLUS_ASSIGN) || match(TokenType::OP_MINUS_ASSIGN) ||
+                     match(TokenType::OP_STAR_ASSIGN) || match(TokenType::OP_SLASH_ASSIGN))) {
         TokenType opUsed = previous().type;
         ExprPtr value = parseExpression();
-        if (opUsed == TokenType::OP_ASSIGN || check(TokenType::SEMICOLON)) {
+        if (opUsed != TokenType::OP_EQ || check(TokenType::SEMICOLON)) {
             expect(TokenType::SEMICOLON, "Expected ';' after assignment");
             auto assign = std::make_unique<AssignExpr>();
             assign->line = lhs->line;
             assign->col = lhs->col;
+            assign->op = (opUsed == TokenType::OP_EQ) ? TokenType::OP_ASSIGN : opUsed;
             assign->target = std::move(lhs);
             assign->value = std::move(value);
             auto stmt = std::make_unique<ExprStmt>();

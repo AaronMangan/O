@@ -32,6 +32,9 @@ std::string CodeGenerator::mapType(const std::string& oType) const {
     if (oType == "string") return "std::string";
     if (oType == "bool" || oType == "boolean") return "bool";
     if (oType == "array") return "OArrayPtr";
+    if ((oType == "self" || oType == "this") && !currentClass_.empty()) {
+        return "std::shared_ptr<o_cls_" + currentClass_ + ">";
+    }
     if (oType == "object") return "auto";
     if (oType == "void") return "void";
     if (classes_.count(oType)) return "std::shared_ptr<o_cls_" + oType + ">";
@@ -66,9 +69,12 @@ void CodeGenerator::checkAssignable(const std::string& expected, const std::stri
     if (expected.empty() || expected == "any" || actual.empty() || actual == "any") return;
     if (expected == actual) return;
     if (expected == "float" && actual == "integer") return;
+    if ((expected == "self" || expected == "this") &&
+        (actual == currentClass_ || actual == "self" || actual == "this")) {
+        return;
+    }
     if (expected == "object" && (classes_.count(actual) || actual == "null")) return;
-    if (classes_.count(expected) && actual == "null") return;
-    if (expected == "null") return;
+    if (actual == "null" || expected == "null") return;
 
     std::ostringstream err;
     err << "Type error at line " << line << " in " << context
@@ -95,6 +101,13 @@ std::string CodeGenerator::inferExprType(
     if (auto* v = dynamic_cast<const VarExpr*>(expr)) {
         auto it = env.find(v->name);
         if (it != env.end()) return it->second;
+        return "auto";
+    }
+    if (auto* m = dynamic_cast<const MemberExpr*>(expr)) {
+        if (dynamic_cast<const ThisExpr*>(m->object.get())) {
+            auto it = env.find(m->member);
+            if (it != env.end()) return it->second;
+        }
         return "auto";
     }
     if (auto* n = dynamic_cast<const NewExpr*>(expr)) {
@@ -592,7 +605,15 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
         out << (f.isPublic ? "public:\n" : "private:\n");
         out << "    " << ft << " " << f.name;
         if (f.initializer) {
-            out << " = " << emitExpr(f.initializer.get(), classEnv);
+            std::string initCode = emitExpr(f.initializer.get(), classEnv);
+            if (dynamic_cast<const NullLitExpr*>(f.initializer.get())) {
+                if (ft == "long long") initCode = "0LL";
+                else if (ft == "double") initCode = "0.0";
+                else if (ft == "std::string") initCode = "std::string(\"\")";
+                else if (ft == "bool") initCode = "false";
+                else if (ft == "OArrayPtr") initCode = "o_make_array()";
+            }
+            out << " = " << initCode;
         }
         out << ";\n";
     }
@@ -630,7 +651,12 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
         }
         std::string retType = m.returnType.empty()
                                   ? inferBlockReturnType(m.body.get(), mEnv)
-                                  : mapType(m.returnType);
+                                  : (m.returnType == "object"
+                                         ? inferBlockReturnType(m.body.get(), mEnv)
+                                         : mapType(m.returnType));
+        if (m.returnType == "object" && retType == "void") {
+            retType = "std::shared_ptr<o_cls_" + cls.name + ">";
+        }
         out << (m.isPublic ? "public:\n" : "private:\n");
         out << "    " << retType << " " << m.name << "(";
         for (size_t i = 0; i < m.params.size(); ++i) {
@@ -733,9 +759,13 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
         }
         env[vd->name] = cType;
         std::string initExpr = emitExpr(vd->initializer.get(), env);
-        if (cType == "std::optional<std::string>" &&
-            dynamic_cast<const NullLitExpr*>(vd->initializer.get())) {
-            initExpr = "std::nullopt";
+        if (dynamic_cast<const NullLitExpr*>(vd->initializer.get())) {
+            if (cType == "std::optional<std::string>") initExpr = "std::nullopt";
+            else if (cType == "long long") initExpr = "0LL";
+            else if (cType == "double") initExpr = "0.0";
+            else if (cType == "std::string") initExpr = "std::string(\"\")";
+            else if (cType == "bool") initExpr = "false";
+            else if (cType == "OArrayPtr") initExpr = "o_make_array()";
         }
         out << indentStr(indent) << cType << " " << vd->name << " = " << initExpr << ";\n";
     } else if (auto* ps = dynamic_cast<const PrintStmt*>(stmt)) {
@@ -1058,7 +1088,29 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
                                 a->line, "assignment to '" + v->name + "'");
             }
         }
-        return "(" + emitExpr(a->target.get(), env) + " = " + emitExpr(a->value.get(), env) + ")";
+        std::string lhsStr = emitExpr(a->target.get(), env);
+        std::string rhsStr = emitExpr(a->value.get(), env);
+        if (dynamic_cast<const NullLitExpr*>(a->value.get())) {
+            std::string lhsType = inferExprType(a->target.get(), env);
+            if (lhsType == "long long") rhsStr = "0LL";
+            else if (lhsType == "double") rhsStr = "0.0";
+            else if (lhsType == "std::string") rhsStr = "std::string(\"\")";
+            else if (lhsType == "bool") rhsStr = "false";
+            else if (lhsType == "OArrayPtr") rhsStr = "o_make_array()";
+        }
+        if (a->op == TokenType::OP_PLUS_ASSIGN) {
+            return "(" + lhsStr + " = o_add(" + lhsStr + ", " + rhsStr + "))";
+        }
+        if (a->op == TokenType::OP_MINUS_ASSIGN) {
+            return "(" + lhsStr + " -= " + rhsStr + ")";
+        }
+        if (a->op == TokenType::OP_STAR_ASSIGN) {
+            return "(" + lhsStr + " *= " + rhsStr + ")";
+        }
+        if (a->op == TokenType::OP_SLASH_ASSIGN) {
+            return "(" + lhsStr + " /= " + rhsStr + ")";
+        }
+        return "(" + lhsStr + " = " + rhsStr + ")";
     }
     throw std::runtime_error("Unsupported expression node in codegen");
 }

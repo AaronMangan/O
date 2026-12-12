@@ -119,11 +119,34 @@ int main(int argc, char** argv) {
         if (!configPath.empty()) {
             config = o::LanguageConfig::fromFile(configPath);
         } else {
-            fs::path inputDir = fs::path(inputPath).parent_path();
-            if (!inputDir.empty() && fs::exists(inputDir / "config.json")) {
-                config = o::LanguageConfig::fromFile((inputDir / "config.json").string());
-            } else if (fs::exists("config.json")) {
-                config = o::LanguageConfig::fromFile("config.json");
+            fs::path foundConfig;
+            std::error_code ec;
+            fs::path absInput = fs::weakly_canonical(fs::path(inputPath), ec);
+            fs::path dir = ec ? fs::path(inputPath).parent_path() : absInput.parent_path();
+            while (!dir.empty()) {
+                if (fs::exists(dir / "config.json")) {
+                    foundConfig = dir / "config.json";
+                    break;
+                }
+                fs::path parent = dir.parent_path();
+                if (parent == dir) break;
+                dir = parent;
+            }
+            if (foundConfig.empty() && fs::exists("config.json")) {
+                foundConfig = "config.json";
+            }
+            if (foundConfig.empty()) {
+                fs::path exeDir = fs::weakly_canonical(fs::path(argv[0]), ec).parent_path();
+                if (!exeDir.empty()) {
+                    if (fs::exists(exeDir / "config.json")) {
+                        foundConfig = exeDir / "config.json";
+                    } else if (fs::exists(exeDir.parent_path() / "config.json")) {
+                        foundConfig = exeDir.parent_path() / "config.json";
+                    }
+                }
+            }
+            if (!foundConfig.empty()) {
+                config = o::LanguageConfig::fromFile(foundConfig.string());
             }
         }
 

@@ -597,4 +597,71 @@ EOF
 out_for_loop="$("$TMP_DIR/for_loop")"
 assert_eq $'apple\nfound: banana\ncherry\n10\n20\n3' "$out_for_loop" "for / foreach / loop array iteration"
 
+# 21. Test booleans (set boolean, aliases, expressions, negation, function params/returns)
+cat > "$TMP_DIR/booleans.o" <<'EOF'
+function negate(boolean val) : boolean {
+    return not val;
+}
+
+function main() {
+    set boolean isIncluded = false;
+    boolean isReady = true;
+    set bool hasAccess equals false;
+    flag isAdmin = true;
+
+    print isIncluded;
+    print isReady;
+    print negate(isIncluded);
+
+    isIncluded = (1 < 2) && (hasAccess is false);
+    print isIncluded;
+
+    where (isIncluded && isAdmin && !hasAccess) {
+        print "allowed";
+    }
+}
+EOF
+
+"$OC" "$TMP_DIR/booleans.o" -c config.json -o "$TMP_DIR/booleans"
+out_bools="$("$TMP_DIR/booleans")"
+assert_eq $'false\ntrue\ntrue\ntrue\nallowed' "$out_bools" "booleans and boolean operations"
+
+# 22. Test chainable class methods (return this, method self / ClassName / inferred, +=)
+cat > "$TMP_DIR/chaining.o" <<'EOF'
+class Builder {
+    set string customerName = null;
+    set float amount = null;
+    set string notes = null;
+    set string status = null;
+
+    function constructor(string customerName, float amount) {
+        this.customerName = customerName;
+        this.amount = amount;
+    }
+
+    method self addNotes(string notes) {
+        this.notes += notes;
+        return this;
+    }
+
+    method Builder setStatus(string status) {
+        this.status = status;
+        return this;
+    }
+
+    method getSummary() {
+        return `@{this.customerName}:@{this.amount}:@{this.notes}:@{this.status}`;
+    }
+}
+
+function main() {
+    set invoice as new Builder('Aaron', 56.35).addNotes("discount already provided").setStatus('Sent');
+    print invoice.getSummary();
+}
+EOF
+
+"$OC" "$TMP_DIR/chaining.o" -c config.json -o "$TMP_DIR/chaining"
+out_chain="$("$TMP_DIR/chaining")"
+assert_eq "Aaron:56.35:discount already provided:Sent" "$out_chain" "chainable class methods"
+
 echo "All tests passed!"

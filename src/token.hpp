@@ -42,6 +42,10 @@ enum class TokenType {
     OP_SLASH,
     OP_PLUS_PLUS,
     OP_MINUS_MINUS,
+    OP_PLUS_ASSIGN,
+    OP_MINUS_ASSIGN,
+    OP_STAR_ASSIGN,
+    OP_SLASH_ASSIGN,
     OP_ASSIGN,
     OP_EQ,
     OP_NEQ,
@@ -121,6 +125,10 @@ inline std::string tokenTypeName(TokenType t) {
         case TokenType::OP_SLASH: return "/";
         case TokenType::OP_PLUS_PLUS: return "++";
         case TokenType::OP_MINUS_MINUS: return "--";
+        case TokenType::OP_PLUS_ASSIGN: return "+=";
+        case TokenType::OP_MINUS_ASSIGN: return "-=";
+        case TokenType::OP_STAR_ASSIGN: return "*=";
+        case TokenType::OP_SLASH_ASSIGN: return "/=";
         case TokenType::OP_ASSIGN: return "=";
         case TokenType::OP_EQ: return "==";
         case TokenType::OP_NEQ: return "!=";

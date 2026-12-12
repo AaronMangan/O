@@ -123,7 +123,8 @@ struct NewExpr : Expr {
 };
 
 struct AssignExpr : Expr {
-    ExprPtr target; // VarExpr or MemberExpr
+    TokenType op = TokenType::OP_ASSIGN;
+    ExprPtr target; // VarExpr, MemberExpr, or IndexExpr
     ExprPtr value;
 };
 
