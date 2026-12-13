@@ -42,6 +42,16 @@ because of the syntactic duplicity of the language, they could also be:
 define name = "o";
 ```
 
+### Nullable Types
+
+Any type can be marked nullable with `?` (such as `integer?`, `string?`, `float?`, `boolean?`, or `Invoice?`) to explicitly hold `null` and work with `is null`, `is not null`, `??`, and database `NULL` values:
+
+```
+integer? invoiceNumber = null;
+string? note = rows[0]["notes"];
+print note ?? "No notes";
+```
+
 ## Strings
 
 - Strings can be concatenated with the plus operator

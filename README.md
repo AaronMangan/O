@@ -163,10 +163,16 @@ function main() {
     db.executeParams("INSERT INTO users (name) VALUES (?)", ["Aaron"]);
     array rows = db.queryParams("SELECT id, name FROM users WHERE name = ?", ["Aaron"]);
     print `Rows: @rows`;
+    print rows[0]["name"];
 
     db.close();
 }
 ```
+
+## Nullable Types & `Date`
+
+- **Nullable types (`type?`)**: Append `?` to any type (`integer?`, `float?`, `string?`, `boolean?`, `Invoice?`) to store `null` and preserve database `NULL`s with `is null`, `is not null`, and `??`. Assigning a nullable type to a non-nullable variable is rejected at compile time.
+- **Built-in `Date` class**: Use `new Date()` for the current time or `new Date("YYYY-MM-DD")` to parse a date string, with `<`, `>`, `<=`, `>=`, `.timestamp()`, and `.toString()`.
 
 ## Math Standard Library (`lib/math.o`)
 
