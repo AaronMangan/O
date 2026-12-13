@@ -90,7 +90,7 @@ std::string CodeGenerator::mapTypeChecked(const std::string& rawType, int line) 
         oType == "string" || oType == "bool" || oType == "boolean" || oType == "array" ||
         oType == "object" || oType == "void" ||
         ((oType == "self" || oType == "this") && !currentClass_.empty()) ||
-        classes_.count(oType)) {
+        classes_.count(oType) || classCppNames_.count(oType)) {
         return mapType(oType);
     }
     std::ostringstream err;
@@ -146,7 +146,7 @@ void CodeGenerator::checkAssignable(const std::string& rawExpected, const std::s
         (actual == currentClass_ || actual == "self" || actual == "this")) {
         return;
     }
-    if (expected == "object" && (classes_.count(actual) || actual == "null")) return;
+    if (expected == "object" && (classes_.count(actual) || classCppNames_.count(actual) || actual == "null")) return;
     if (actual == "null" || expected == "null") return;
 
     std::ostringstream err;
@@ -308,6 +308,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
     out << "#include <chrono>\n"
         << "#include <cmath>\n"
         << "#include <cstdio>\n"
+        << "#include <ctime>\n"
         << "#include <filesystem>\n"
         << "#include <fstream>\n"
         << "#include <iostream>\n"
@@ -721,6 +722,50 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
         << "    std::error_code ec;\n"
         << "    auto sz = std::filesystem::file_size(path, ec);\n"
         << "    return ec ? -1LL : static_cast<long long>(sz);\n"
+        << "}\n\n"
+        << "struct o_cls_Date {\n"
+        << "    long long epoch = 0;\n"
+        << "    o_cls_Date() {\n"
+        << "        epoch = static_cast<long long>(std::time(nullptr));\n"
+        << "    }\n"
+        << "    explicit o_cls_Date(const std::string& s) {\n"
+        << "        if (s.empty()) { epoch = 0; return; }\n"
+        << "        std::tm tm{};\n"
+        << "        tm.tm_isdst = -1;\n"
+        << "        int y = 0, m = 1, d = 1, H = 0, M = 0, S = 0;\n"
+        << "        if (std::sscanf(s.c_str(), \"%d-%d-%d %d:%d:%d\", &y, &m, &d, &H, &M, &S) >= 3 ||\n"
+        << "            std::sscanf(s.c_str(), \"%d-%d-%dT%d:%d:%d\", &y, &m, &d, &H, &M, &S) >= 3) {\n"
+        << "            tm.tm_year = y - 1900; tm.tm_mon = m - 1; tm.tm_mday = d;\n"
+        << "            tm.tm_hour = H; tm.tm_min = M; tm.tm_sec = S;\n"
+        << "            epoch = static_cast<long long>(std::mktime(&tm));\n"
+        << "        } else {\n"
+        << "            epoch = 0;\n"
+        << "        }\n"
+        << "    }\n"
+        << "    long long timestamp() const { return epoch; }\n"
+        << "    std::string toString() const {\n"
+        << "        std::time_t t = static_cast<std::time_t>(epoch);\n"
+        << "        std::tm* lt = std::localtime(&t);\n"
+        << "        char buf[32];\n"
+        << "        if (!lt) return \"\";\n"
+        << "        std::snprintf(buf, sizeof(buf), \"%04d-%02d-%02d %02d:%02d:%02d\",\n"
+        << "                      lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday,\n"
+        << "                      lt->tm_hour, lt->tm_min, lt->tm_sec);\n"
+        << "        return std::string(buf);\n"
+        << "    }\n"
+        << "    std::string o_to_json() const { return o_json_escape(toString()); }\n"
+        << "};\n"
+        << "inline bool operator<(const std::shared_ptr<o_cls_Date>& a, const std::shared_ptr<o_cls_Date>& b) {\n"
+        << "    return (a ? a->epoch : 0LL) < (b ? b->epoch : 0LL);\n"
+        << "}\n"
+        << "inline bool operator>(const std::shared_ptr<o_cls_Date>& a, const std::shared_ptr<o_cls_Date>& b) {\n"
+        << "    return (a ? a->epoch : 0LL) > (b ? b->epoch : 0LL);\n"
+        << "}\n"
+        << "inline bool operator<=(const std::shared_ptr<o_cls_Date>& a, const std::shared_ptr<o_cls_Date>& b) {\n"
+        << "    return (a ? a->epoch : 0LL) <= (b ? b->epoch : 0LL);\n"
+        << "}\n"
+        << "inline bool operator>=(const std::shared_ptr<o_cls_Date>& a, const std::shared_ptr<o_cls_Date>& b) {\n"
+        << "    return (a ? a->epoch : 0LL) >= (b ? b->epoch : 0LL);\n"
         << "}\n\n";
 
     if (withDb) {
@@ -1648,6 +1693,8 @@ std::string CodeGenerator::generate(const Program& program) {
         }
         if (!ta.ns.empty()) knownNamespaces_.insert(ta.ns);
     }
+
+    classCppNames_["Date"] = "o_cls_Date";
 
     for (const auto& cls : program.classes) {
         std::string qname = cls.ns.empty() ? cls.name : (cls.ns + "." + cls.name);

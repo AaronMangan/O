@@ -860,4 +860,21 @@ out_ns="$("$TMP_DIR/ns_main")"
 expected_ns=$'5\n16\nHello from Alpha\nHello from Beta\nGear\nBolt'
 assert_eq "$expected_ns" "$out_ns" "namespaces and use imports"
 
+# 28. Test built-in Date class (new Date(), new Date("YYYY-MM-DD"), comparisons)
+cat > "$TMP_DIR/date_test.o" <<'EOF'
+function main() {
+    Date now = new Date();
+    Date past = new Date("2020-01-01");
+    Date future = new Date("2099-12-31");
+    print now > past;
+    print now < future;
+    print past < future;
+    print past.toString();
+}
+EOF
+
+"$OC" "$TMP_DIR/date_test.o" -c config.json -o "$TMP_DIR/date_test"
+out_date="$("$TMP_DIR/date_test")"
+assert_eq $'true\ntrue\ntrue\n2020-01-01 00:00:00' "$out_date" "built-in Date class"
+
 echo "All tests passed!"
