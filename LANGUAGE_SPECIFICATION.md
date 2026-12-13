@@ -75,6 +75,30 @@ Classes have:
     - Properties: of the same types as variables, defined as those types (see basic.o)
     - Are assigned with the . operator (which may then be aliases to -> for example)
 
+## Namespaces & Imports
+
+Files can organize classes and functions under a `namespace` and import them in other files with `use` (instead of `include`):
+
+```o
+// examples/player.o
+namespace Examples;
+
+class Player {
+    string name;
+}
+```
+
+```o
+// examples/basic.o
+use Examples.Player;
+use Lib.Math as M;
+
+function main() {
+    Player hero = new Examples.Player("Aaron", 28, []);
+    print M.sqrt(16.0);
+}
+```
+
 ## Looping
 
 Two types of lops should be support:

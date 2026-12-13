@@ -93,31 +93,56 @@ make test
 
 ## Namespaces & Imports (`namespace` / `use`)
 
-Files can declare a `namespace` and be imported with `use` instead of file-path `include`s:
+Files can declare a `namespace` (dotted paths such as `Lib.Math` or `Examples`) and be imported with `use` instead of file-path `include`s.
+
+### Declaring a Namespace
+
+File-level namespace:
 
 ```o
-// lib/math.o
-namespace Lib.Math;
+// examples/player.o
+namespace Examples;
+
+class Player {
+    string name;
+    ...
+}
 ```
 
+Block-level namespace:
+
 ```o
-// app.o
+namespace App.Models {
+    class User {
+        string name;
+    }
+}
+```
+
+### Importing with `use`
+
+`oc` automatically resolves `use` paths to `.o` files relative to the current file, project root (`config.json` directory), and working directory:
+
+```o
 use Lib.Math as M;
-use Examples.Invoice;
+use Examples.Player;
 
 function main() {
-    print M.sqrt(25.0);
+    // Unqualified, qualified, and aliased access
+    print sqrt(16.0);
     print Lib.Math.pow(2.0, 4.0);
-    Invoice inv = new Examples.Invoice("Aaron", 99.5);
+    print M.factorial(5);
+
+    Player p = new Examples.Player("Aaron", 28, []);
 }
 ```
 
 ## Database Connection Library (`lib/db.o`)
 
-Include [lib/db.o](./lib/db.o) to connect to **MySQL**, **SQLite**, or **PostgreSQL** databases:
+Import `Lib.Db` (`lib/db.o`) to connect to **MySQL**, **SQLite**, or **PostgreSQL** databases:
 
 ```o
-include "lib/db.o";
+use Lib.Db;
 
 function main() {
     // MySQL (requires mysql-client installed, e.g. `brew install mysql-client`)
@@ -145,7 +170,7 @@ function main() {
 
 ## Math Standard Library (`lib/math.o`)
 
-Include [lib/math.o](./lib/math.o) for standard math constants and functions:
+Import `Lib.Math` (`lib/math.o`) for standard math constants and functions:
 
 - Constants: `pi()`, `e()`
 - Arithmetic & clamping: `abs(x)`, `absInt(x)`, `min(a, b)`, `max(a, b)`, `minInt(a, b)`, `maxInt(a, b)`, `clamp(val, lo, hi)`, `mod(a, b)`
@@ -155,10 +180,10 @@ Include [lib/math.o](./lib/math.o) for standard math constants and functions:
 
 ## File Handling Standard Library (`lib/file.o`)
 
-Include [lib/file.o](./lib/file.o) to read, write, append, and manage files:
+Import `Lib.File` (`lib/file.o`) to read, write, append, and manage files:
 
 ```o
-include "lib/file.o";
+use Lib.File;
 
 function main() {
     // Procedural API
