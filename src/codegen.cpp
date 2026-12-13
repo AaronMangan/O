@@ -52,7 +52,9 @@ std::string CodeGenerator::expandNsAlias(const std::string& name) const {
 }
 
 std::string CodeGenerator::resolveType(const std::string& oType) const {
-    std::string cur = expandNsAlias(oType);
+    bool isNullable = !oType.empty() && oType.back() == '?';
+    std::string base = isNullable ? oType.substr(0, oType.size() - 1) : oType;
+    std::string cur = expandNsAlias(base);
     std::unordered_set<std::string> seen;
     while (!cur.empty()) {
         auto it = typeAliases_.find(cur);
@@ -60,37 +62,54 @@ std::string CodeGenerator::resolveType(const std::string& oType) const {
         if (!seen.insert(cur).second) {
             throw std::runtime_error("Cyclic type alias detected involving '" + cur + "'");
         }
-        cur = expandNsAlias(it->second);
+        std::string target = it->second;
+        if (!target.empty() && target.back() == '?') {
+            isNullable = true;
+            target = target.substr(0, target.size() - 1);
+        }
+        cur = expandNsAlias(target);
     }
-    return cur;
+    return isNullable ? (cur + "?") : cur;
 }
 
 std::string CodeGenerator::mapType(const std::string& rawType) const {
     std::string oType = resolveType(rawType);
     if (oType.empty()) return "auto";
-    if (oType == "int" || oType == "integer") return "long long";
-    if (oType == "float" || oType == "double") return "double";
-    if (oType == "string") return "std::string";
-    if (oType == "bool" || oType == "boolean") return "bool";
-    if (oType == "array") return "OArrayPtr";
-    if ((oType == "self" || oType == "this") && !currentClass_.empty()) {
+    bool isNullable = oType.back() == '?';
+    std::string base = isNullable ? oType.substr(0, oType.size() - 1) : oType;
+
+    if (isNullable) {
+        if (base == "array" || base == "object" || classCppNames_.count(base) ||
+            ((base == "self" || base == "this") && !currentClass_.empty())) {
+            return mapType(base);
+        }
+        return "std::optional<" + mapType(base) + ">";
+    }
+
+    if (base == "int" || base == "integer") return "long long";
+    if (base == "float" || base == "double") return "double";
+    if (base == "string") return "std::string";
+    if (base == "bool" || base == "boolean") return "bool";
+    if (base == "array") return "OArrayPtr";
+    if ((base == "self" || base == "this") && !currentClass_.empty()) {
         return "std::shared_ptr<" + classCppNames_.at(currentClass_) + ">";
     }
-    if (oType == "object") return "auto";
-    if (oType == "void") return "void";
-    auto cit = classCppNames_.find(oType);
+    if (base == "object") return "auto";
+    if (base == "void") return "void";
+    auto cit = classCppNames_.find(base);
     if (cit != classCppNames_.end()) return "std::shared_ptr<" + cit->second + ">";
-    return oType;
+    return base;
 }
 
 std::string CodeGenerator::mapTypeChecked(const std::string& rawType, int line) const {
     if (rawType.empty()) return "auto";
     std::string oType = resolveType(rawType);
-    if (oType == "int" || oType == "integer" || oType == "float" || oType == "double" ||
-        oType == "string" || oType == "bool" || oType == "boolean" || oType == "array" ||
-        oType == "object" || oType == "void" ||
-        ((oType == "self" || oType == "this") && !currentClass_.empty()) ||
-        classes_.count(oType) || classCppNames_.count(oType)) {
+    std::string base = (!oType.empty() && oType.back() == '?') ? oType.substr(0, oType.size() - 1) : oType;
+    if (base == "int" || base == "integer" || base == "float" || base == "double" ||
+        base == "string" || base == "bool" || base == "boolean" || base == "array" ||
+        base == "object" || base == "void" ||
+        ((base == "self" || base == "this") && !currentClass_.empty()) ||
+        classes_.count(base) || classCppNames_.count(base)) {
         return mapType(oType);
     }
     std::ostringstream err;
@@ -105,8 +124,13 @@ std::string CodeGenerator::cppToOType(const std::string& cppType) const {
     if (cppType == "bool") return "boolean";
     if (cppType == "OArrayPtr") return "array";
     if (cppType == "void") return "void";
-    if (cppType == "std::nullptr_t" || cppType == "std::optional<std::string>") return "null";
+    if (cppType == "std::nullptr_t") return "null";
     if (cppType == "OValue" || cppType == "auto") return "any";
+    const std::string optPrefix = "std::optional<";
+    if (cppType.rfind(optPrefix, 0) == 0 && cppType.back() == '>') {
+        std::string inner = cppType.substr(optPrefix.size(), cppType.size() - optPrefix.size() - 1);
+        return cppToOType(inner) + "?";
+    }
     const std::string prefix = "std::shared_ptr<o_cls_";
     if (cppType.rfind(prefix, 0) == 0 && cppType.back() == '>') {
         std::string mangled = cppType.substr(prefix.size(), cppType.size() - prefix.size() - 1);
@@ -136,17 +160,31 @@ void CodeGenerator::checkAssignable(const std::string& rawExpected, const std::s
     std::string expected = resolveType(rawExpected);
     std::string actual = resolveType(rawActual);
     if (expected.empty() || expected == "any" || actual.empty() || actual == "any") return;
-    if (expected == actual) return;
-    if (classCppNames_.count(expected) && classCppNames_.count(actual) &&
-        classCppNames_.at(expected) == classCppNames_.at(actual)) {
+
+    bool expNullable = expected.back() == '?';
+    bool actNullable = actual.back() == '?';
+    std::string expBase = expNullable ? expected.substr(0, expected.size() - 1) : expected;
+    std::string actBase = actNullable ? actual.substr(0, actual.size() - 1) : actual;
+
+    if (!expNullable && actNullable) {
+        std::ostringstream err;
+        err << "Type error at line " << line << " in " << context
+            << ": cannot assign nullable '" << actual
+            << "' to non-nullable '" << expected << "'";
+        throw std::runtime_error(err.str());
+    }
+
+    if (expBase == actBase) return;
+    if (classCppNames_.count(expBase) && classCppNames_.count(actBase) &&
+        classCppNames_.at(expBase) == classCppNames_.at(actBase)) {
         return;
     }
-    if (expected == "float" && actual == "integer") return;
-    if ((expected == "self" || expected == "this") &&
-        (actual == currentClass_ || actual == "self" || actual == "this")) {
+    if (expBase == "float" && actBase == "integer") return;
+    if ((expBase == "self" || expBase == "this") &&
+        (actBase == currentClass_ || actBase == "self" || actBase == "this")) {
         return;
     }
-    if (expected == "object" && (classes_.count(actual) || classCppNames_.count(actual) || actual == "null")) return;
+    if (expBase == "object" && (classes_.count(actBase) || classCppNames_.count(actBase) || actBase == "null")) return;
     if (actual == "null" || expected == "null") return;
 
     std::ostringstream err;
@@ -700,6 +738,22 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
         << "        if (std::holds_alternative<OArrayPtr>(v)) return std::get<OArrayPtr>(v);\n"
         << "        return std::make_shared<OArray>();\n"
         << "    }\n"
+        << "    operator std::optional<long long>() const {\n"
+        << "        if (std::holds_alternative<std::nullptr_t>(v)) return std::nullopt;\n"
+        << "        return o_cast_int(v);\n"
+        << "    }\n"
+        << "    operator std::optional<double>() const {\n"
+        << "        if (std::holds_alternative<std::nullptr_t>(v)) return std::nullopt;\n"
+        << "        return o_cast_float(v);\n"
+        << "    }\n"
+        << "    operator std::optional<std::string>() const {\n"
+        << "        if (std::holds_alternative<std::nullptr_t>(v)) return std::nullopt;\n"
+        << "        return o_cast_string(v);\n"
+        << "    }\n"
+        << "    operator std::optional<bool>() const {\n"
+        << "        if (std::holds_alternative<std::nullptr_t>(v)) return std::nullopt;\n"
+        << "        return o_cast_bool(v);\n"
+        << "    }\n"
         << "};\n"
         << "inline std::string o_to_string(const OVal& x) { return o_to_string(x.v); }\n"
         << "inline std::string o_to_json(const OVal& x) { return o_to_json(x.v); }\n"
@@ -727,7 +781,22 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
         << "    return o_index(std::get<OArrayPtr>(val), key);\n"
         << "}\n"
         << "inline OVal o_index(const OVal& x, long long idx) { return o_index(x.v, idx); }\n"
-        << "inline OVal o_index(const OVal& x, const std::string& key) { return o_index(x.v, key); }\n\n"
+        << "inline OVal o_index(const OVal& x, const std::string& key) { return o_index(x.v, key); }\n"
+        << "template <typename T>\n"
+        << "inline std::optional<T> o_to_optional(std::nullptr_t) { return std::nullopt; }\n"
+        << "template <typename T>\n"
+        << "inline std::optional<T> o_to_optional(const std::optional<T>& v) { return v; }\n"
+        << "template <typename T>\n"
+        << "inline std::optional<T> o_to_optional(const OVal& x) {\n"
+        << "    if (std::holds_alternative<std::nullptr_t>(x.v)) return std::nullopt;\n"
+        << "    if constexpr (std::is_same_v<T, long long>) return o_cast_int(x.v);\n"
+        << "    else if constexpr (std::is_same_v<T, double>) return o_cast_float(x.v);\n"
+        << "    else if constexpr (std::is_same_v<T, std::string>) return o_cast_string(x.v);\n"
+        << "    else if constexpr (std::is_same_v<T, bool>) return o_cast_bool(x.v);\n"
+        << "    else return std::nullopt;\n"
+        << "}\n"
+        << "template <typename T, typename U>\n"
+        << "inline std::optional<T> o_to_optional(const U& v) { return std::optional<T>(static_cast<T>(v)); }\n\n"
         << "inline std::string o_file_read(const std::string& path) {\n"
         << "    std::ifstream in(path, std::ios::binary);\n"
         << "    if (!in) throw std::runtime_error(\"Could not open file for reading: \" + path);\n"
@@ -1172,7 +1241,8 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
         if (f.initializer) {
             std::string initCode = emitExpr(f.initializer.get(), classEnv);
             if (dynamic_cast<const NullLitExpr*>(f.initializer.get())) {
-                if (ft == "long long") initCode = "0LL";
+                if (ft.rfind("std::optional<", 0) == 0) initCode = "std::nullopt";
+                else if (ft == "long long") initCode = "0LL";
                 else if (ft == "double") initCode = "0.0";
                 else if (ft == "std::string") initCode = "std::string(\"\")";
                 else if (ft == "bool") initCode = "false";
@@ -1328,12 +1398,15 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
         env[vd->name] = cType;
         std::string initExpr = emitExpr(vd->initializer.get(), env);
         if (dynamic_cast<const NullLitExpr*>(vd->initializer.get())) {
-            if (cType == "std::optional<std::string>") initExpr = "std::nullopt";
+            if (cType.rfind("std::optional<", 0) == 0) initExpr = "std::nullopt";
             else if (cType == "long long") initExpr = "0LL";
             else if (cType == "double") initExpr = "0.0";
             else if (cType == "std::string") initExpr = "std::string(\"\")";
             else if (cType == "bool") initExpr = "false";
             else if (cType == "OArrayPtr") initExpr = "o_make_array()";
+        } else if (cType.rfind("std::optional<", 0) == 0 && cType.back() == '>') {
+            std::string inner = cType.substr(14, cType.size() - 15);
+            initExpr = "o_to_optional<" + inner + ">(" + initExpr + ")";
         }
         out << indentStr(indent) << cType << " " << vd->name << " = " << initExpr << ";\n";
     } else if (auto* ps = dynamic_cast<const PrintStmt*>(stmt)) {
@@ -1346,7 +1419,15 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
                 checkAssignable(currentReturnOType_, inferOType(rs->value.get(), env),
                                 rs->line, "return statement");
             }
-            out << indentStr(indent) << "return " << emitExpr(rs->value.get(), env) << ";\n";
+            std::string retExpr = emitExpr(rs->value.get(), env);
+            if (dynamic_cast<const NullLitExpr*>(rs->value.get()) &&
+                !currentReturnOType_.empty() && currentReturnOType_.back() == '?') {
+                std::string mapped = mapType(currentReturnOType_);
+                if (mapped.rfind("std::optional<", 0) == 0) {
+                    retExpr = "std::nullopt";
+                }
+            }
+            out << indentStr(indent) << "return " << retExpr << ";\n";
         } else {
             out << indentStr(indent) << "return;\n";
         }
@@ -1705,11 +1786,18 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
         std::string rhsStr = emitExpr(a->value.get(), env);
         if (dynamic_cast<const NullLitExpr*>(a->value.get())) {
             std::string lhsType = inferExprType(a->target.get(), env);
-            if (lhsType == "long long") rhsStr = "0LL";
+            if (lhsType.rfind("std::optional<", 0) == 0) rhsStr = "std::nullopt";
+            else if (lhsType == "long long") rhsStr = "0LL";
             else if (lhsType == "double") rhsStr = "0.0";
             else if (lhsType == "std::string") rhsStr = "std::string(\"\")";
             else if (lhsType == "bool") rhsStr = "false";
             else if (lhsType == "OArrayPtr") rhsStr = "o_make_array()";
+        } else {
+            std::string lhsType = inferExprType(a->target.get(), env);
+            if (lhsType.rfind("std::optional<", 0) == 0 && lhsType.back() == '>') {
+                std::string inner = lhsType.substr(14, lhsType.size() - 15);
+                rhsStr = "o_to_optional<" + inner + ">(" + rhsStr + ")";
+            }
         }
         if (a->op == TokenType::OP_PLUS_ASSIGN) {
             return "(" + lhsStr + " = o_add(" + lhsStr + ", " + rhsStr + "))";

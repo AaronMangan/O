@@ -70,14 +70,16 @@ std::string Parser::canonicalTypeFromToken(const Token& tok) const {
 }
 
 bool Parser::isTypedVarStart() const {
-    if (isBuiltinTypeToken(peek().type) && peek(1).type == TokenType::IDENT) {
-        return true;
+    if (isBuiltinTypeToken(peek().type)) {
+        size_t next = (peek(1).type == TokenType::OP_QUESTION) ? 2 : 1;
+        return peek(next).type == TokenType::IDENT;
     }
     if (peek().type == TokenType::IDENT) {
         size_t i = 1;
         while (peek(i).type == TokenType::DOT && peek(i + 1).type == TokenType::IDENT) {
             i += 2;
         }
+        if (peek(i).type == TokenType::OP_QUESTION) ++i;
         if (peek(i).type == TokenType::IDENT) {
             return true;
         }
@@ -92,6 +94,19 @@ std::string Parser::parseQualifiedIdent() {
         result += expect(TokenType::IDENT, "Expected identifier after '.'").lexeme;
     }
     return result;
+}
+
+std::string Parser::parseTypeName() {
+    std::string t;
+    if (isBuiltinTypeToken(peek().type)) {
+        t = canonicalTypeFromToken(advance());
+    } else {
+        t = parseQualifiedIdent();
+    }
+    if (match(TokenType::OP_QUESTION)) {
+        t += "?";
+    }
+    return t;
 }
 
 Program Parser::parseProgram() {
@@ -187,14 +202,16 @@ FunctionDecl Parser::parseFunction(bool isPublic) {
     FunctionDecl fn;
     fn.isPublic = isPublic;
 
-    // Support optional return type before function/method name: e.g. `method string getName()`
+    // Support optional return type before function/method name: e.g. `method string getName()` or `method string? find()`
     if (isBuiltinTypeToken(peek().type)) {
-        fn.returnType = canonicalTypeFromToken(advance());
+        fn.returnType = parseTypeName();
     } else if (peek().type == TokenType::KW_THIS) {
         advance();
         fn.returnType = "this";
-    } else if (peek().type == TokenType::IDENT && peek(1).type == TokenType::IDENT) {
-        fn.returnType = advance().lexeme;
+    } else if (peek().type == TokenType::IDENT &&
+               (peek(1).type == TokenType::IDENT ||
+                (peek(1).type == TokenType::OP_QUESTION && peek(2).type == TokenType::IDENT))) {
+        fn.returnType = parseTypeName();
     }
 
     const Token& nameTok = expect(TokenType::IDENT, "Expected function name");
@@ -205,12 +222,15 @@ FunctionDecl Parser::parseFunction(bool isPublic) {
     if (!check(TokenType::RPAREN)) {
         do {
             if (isBuiltinTypeToken(peek().type)) {
-                std::string tName = canonicalTypeFromToken(advance());
+                std::string tName = parseTypeName();
                 const Token& pName = expect(TokenType::IDENT, "Expected parameter name after type");
                 fn.params.push_back(Param{tName, pName.lexeme});
             } else {
                 const Token& first = expect(TokenType::IDENT, "Expected parameter type or name");
-                if (check(TokenType::IDENT)) {
+                if (match(TokenType::OP_QUESTION)) {
+                    const Token& pName = expect(TokenType::IDENT, "Expected parameter name after type");
+                    fn.params.push_back(Param{first.lexeme + "?", pName.lexeme});
+                } else if (check(TokenType::IDENT)) {
                     const Token& second = advance();
                     fn.params.push_back(Param{first.lexeme, second.lexeme});
                 } else {
@@ -222,13 +242,10 @@ FunctionDecl Parser::parseFunction(bool isPublic) {
     expect(TokenType::RPAREN, "Expected ')' after parameters");
 
     if (match(TokenType::OP_COLON)) {
-        if (isBuiltinTypeToken(peek().type)) {
-            fn.returnType = canonicalTypeFromToken(advance());
-        } else if (match(TokenType::KW_THIS)) {
+        if (match(TokenType::KW_THIS)) {
             fn.returnType = "this";
         } else {
-            const Token& retTok = expect(TokenType::IDENT, "Expected return type after ':'");
-            fn.returnType = retTok.lexeme;
+            fn.returnType = parseTypeName();
         }
     }
 
@@ -258,14 +275,16 @@ ClassDecl Parser::parseClass() {
             FieldDecl field;
             field.isPublic = isPublic;
             if (isBuiltinTypeToken(peek().type)) {
-                const Token& tTok = advance();
-                field.typeName = canonicalTypeFromToken(tTok);
+                field.typeName = parseTypeName();
                 const Token& fName = expect(TokenType::IDENT, "Expected field name after type");
                 field.name = fName.lexeme;
                 field.line = fName.line;
             } else {
                 const Token& first = expect(TokenType::IDENT, "Expected field type or name");
-                if (check(TokenType::IDENT)) {
+                if (match(TokenType::OP_QUESTION)) {
+                    field.typeName = first.lexeme + "?";
+                    field.name = expect(TokenType::IDENT, "Expected field name after type").lexeme;
+                } else if (check(TokenType::IDENT)) {
                     field.typeName = first.lexeme;
                     field.name = advance().lexeme;
                 } else {
@@ -281,8 +300,8 @@ ClassDecl Parser::parseClass() {
         } else if (isTypedVarStart()) {
             FieldDecl field;
             field.isPublic = isPublic;
-            field.typeName = canonicalTypeFromToken(advance());
-            const Token& fName = advance();
+            field.typeName = parseTypeName();
+            const Token& fName = expect(TokenType::IDENT, "Expected field name after type");
             field.name = fName.lexeme;
             field.line = fName.line;
             if (match(TokenType::OP_ASSIGN)) {
@@ -313,11 +332,7 @@ StmtPtr Parser::parseStatement() {
 
 StmtPtr Parser::parseTypedVarDecl() {
     auto stmt = std::make_unique<VarDeclStmt>();
-    if (isBuiltinTypeToken(peek().type)) {
-        stmt->typeName = canonicalTypeFromToken(advance());
-    } else {
-        stmt->typeName = parseQualifiedIdent();
-    }
+    stmt->typeName = parseTypeName();
     const Token& nameTok = expect(TokenType::IDENT, "Expected variable name after type");
     stmt->name = nameTok.lexeme;
     stmt->line = nameTok.line;
@@ -331,16 +346,9 @@ StmtPtr Parser::parseTypedVarDecl() {
 
 StmtPtr Parser::parseVarDecl() {
     auto stmt = std::make_unique<VarDeclStmt>();
-    if (isBuiltinTypeToken(peek().type)) {
-        const Token& typeTok = advance();
-        stmt->typeName = canonicalTypeFromToken(typeTok);
-        const Token& nameTok = expect(TokenType::IDENT, "Expected variable name after type");
-        stmt->name = nameTok.lexeme;
-        stmt->line = nameTok.line;
-        stmt->col = nameTok.column;
-    } else if (isTypedVarStart()) {
+    if (isBuiltinTypeToken(peek().type) || isTypedVarStart()) {
         const Token& first = peek();
-        stmt->typeName = parseQualifiedIdent();
+        stmt->typeName = parseTypeName();
         const Token& nameTok = expect(TokenType::IDENT, "Expected variable name after type");
         stmt->name = nameTok.lexeme;
         stmt->line = first.line;

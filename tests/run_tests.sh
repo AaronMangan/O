@@ -877,4 +877,68 @@ EOF
 out_date="$("$TMP_DIR/date_test")"
 assert_eq $'true\ntrue\ntrue\n2020-01-01 00:00:00' "$out_date" "built-in Date class"
 
+# 29. Test explicit nullable types (type?, is null, is not null, ??, DB NULLs, compile-time safety)
+cat > "$TMP_DIR/nullable_test.o" <<EOF
+use Lib.Db;
+
+function findCode(boolean found) : integer? {
+    if (found) {
+        return 42;
+    }
+    return null;
+}
+
+function main() {
+    integer? a = null;
+    string? label = null;
+    float? ratio = 1.5;
+    boolean? active = null;
+
+    print a is null;
+    print a ?? 99;
+    print label is null;
+    print label ?? "none";
+    print ratio is not null;
+    print active is null;
+
+    a = 7;
+    print a is not null;
+    print a ?? 99;
+
+    integer? c1 = findCode(true);
+    integer? c2 = findCode(false);
+    print c1 ?? -1;
+    print c2 ?? -1;
+
+    // Database NULL roundtrip into nullable types
+    Database db = connectSQLite(":memory:");
+    db.execute("CREATE TABLE t (id INTEGER, note TEXT)");
+    db.execute("INSERT INTO t (id, note) VALUES (NULL, NULL)");
+    array rows = db.query("SELECT id, note FROM t");
+    integer? dbId = rows[0]["id"];
+    string? dbNote = rows[0]["note"];
+    print dbId is null;
+    print dbNote is null;
+    print dbNote ?? "empty";
+    db.close();
+}
+EOF
+
+"$OC" "$TMP_DIR/nullable_test.o" -c config.json -o "$TMP_DIR/nullable_test"
+out_nullable="$("$TMP_DIR/nullable_test")"
+expected_nullable=$'true\n99\ntrue\nnone\ntrue\ntrue\ntrue\n7\n42\n-1\ntrue\ntrue\nempty'
+assert_eq "$expected_nullable" "$out_nullable" "explicit nullable types (type?, ??, is null, DB NULL)"
+
+cat > "$TMP_DIR/bad_nullable.o" <<'EOF'
+function main() {
+    integer? maybe = null;
+    integer strict = maybe;
+}
+EOF
+if "$OC" "$TMP_DIR/bad_nullable.o" -c config.json -o "$TMP_DIR/bad_nullable" 2>/dev/null; then
+    echo "FAIL [nullable to non-nullable]: expected compilation failure"
+    exit 1
+fi
+echo "PASS: nullable to non-nullable rejected at compile time"
+
 echo "All tests passed!"
