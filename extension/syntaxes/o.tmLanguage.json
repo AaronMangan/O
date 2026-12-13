@@ -7,10 +7,10 @@
     { "include": "#strings" },
     { "include": "#declarations" },
     { "include": "#keywords" },
-    { "include": "#types" },
     { "include": "#constants" },
     { "include": "#numbers" },
     { "include": "#calls" },
+    { "include": "#types" },
     { "include": "#operators" },
     { "include": "#punctuation" }
   ],
@@ -136,6 +136,10 @@
         {
           "name": "storage.type.o",
           "match": "\\b(integer|int|number|float|decimal|real|string|str|text|boolean|bool|flag|array|list|arr|object|dict|map|void)\\b"
+        },
+        {
+          "name": "storage.type.class.o",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
         }
       ]
     },

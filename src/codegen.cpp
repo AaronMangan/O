@@ -150,9 +150,17 @@ std::string CodeGenerator::inferExprType(
             if (fnVar->name == "o_db_connect" || fnVar->name == "o_db_execute" ||
                 fnVar->name == "o_db_last_insert_id" ||
                 fnVar->name == "o_math_floor" || fnVar->name == "o_math_ceil" ||
-                fnVar->name == "o_math_round" || fnVar->name == "o_math_mod") {
+                fnVar->name == "o_math_round" || fnVar->name == "o_math_mod" ||
+                fnVar->name == "o_file_size") {
                 return "long long";
             }
+            if (fnVar->name == "o_file_write" || fnVar->name == "o_file_append" ||
+                fnVar->name == "o_file_write_lines" || fnVar->name == "o_file_exists" ||
+                fnVar->name == "o_file_delete") {
+                return "bool";
+            }
+            if (fnVar->name == "o_file_read_lines") return "OArrayPtr";
+            if (fnVar->name == "o_file_read") return "std::string";
             if (fnVar->name == "o_math_sqrt" || fnVar->name == "o_math_pow" ||
                 fnVar->name == "o_math_sin" || fnVar->name == "o_math_cos" ||
                 fnVar->name == "o_math_tan" || fnVar->name == "o_math_log" ||
@@ -255,6 +263,8 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
     out << "#include <chrono>\n"
         << "#include <cmath>\n"
         << "#include <cstdio>\n"
+        << "#include <filesystem>\n"
+        << "#include <fstream>\n"
         << "#include <iostream>\n"
         << "#include <memory>\n"
         << "#include <optional>\n"
@@ -613,7 +623,60 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
         << "inline double o_math_tan(double x) { return std::tan(x); }\n"
         << "inline double o_math_log(double x) { return std::log(x); }\n"
         << "inline double o_math_exp(double x) { return std::exp(x); }\n"
-        << "inline long long o_math_mod(long long a, long long b) { return b == 0 ? 0LL : (a % b); }\n\n";
+        << "inline long long o_math_mod(long long a, long long b) { return b == 0 ? 0LL : (a % b); }\n\n"
+        << "inline std::string o_file_read(const std::string& path) {\n"
+        << "    std::ifstream in(path, std::ios::binary);\n"
+        << "    if (!in) throw std::runtime_error(\"Could not open file for reading: \" + path);\n"
+        << "    std::ostringstream ss;\n"
+        << "    ss << in.rdbuf();\n"
+        << "    return ss.str();\n"
+        << "}\n"
+        << "inline bool o_file_write(const std::string& path, const std::string& content) {\n"
+        << "    std::ofstream out(path, std::ios::binary | std::ios::trunc);\n"
+        << "    if (!out) return false;\n"
+        << "    out << content;\n"
+        << "    return out.good();\n"
+        << "}\n"
+        << "inline bool o_file_append(const std::string& path, const std::string& content) {\n"
+        << "    std::ofstream out(path, std::ios::binary | std::ios::app);\n"
+        << "    if (!out) return false;\n"
+        << "    out << content;\n"
+        << "    return out.good();\n"
+        << "}\n"
+        << "inline OArrayPtr o_file_read_lines(const std::string& path) {\n"
+        << "    std::ifstream in(path);\n"
+        << "    if (!in) throw std::runtime_error(\"Could not open file for reading: \" + path);\n"
+        << "    auto lines = std::make_shared<OArray>();\n"
+        << "    std::string line;\n"
+        << "    while (std::getline(in, line)) {\n"
+        << "        if (!line.empty() && line.back() == '\\r') line.pop_back();\n"
+        << "        lines->items.emplace_back(line);\n"
+        << "    }\n"
+        << "    return lines;\n"
+        << "}\n"
+        << "inline bool o_file_write_lines(const std::string& path, const OArrayPtr& lines) {\n"
+        << "    std::ofstream out(path, std::ios::binary | std::ios::trunc);\n"
+        << "    if (!out) return false;\n"
+        << "    if (lines) {\n"
+        << "        for (size_t i = 0; i < lines->items.size(); ++i) {\n"
+        << "            out << o_to_string(lines->items[i]) << \"\\n\";\n"
+        << "        }\n"
+        << "    }\n"
+        << "    return out.good();\n"
+        << "}\n"
+        << "inline bool o_file_exists(const std::string& path) {\n"
+        << "    std::error_code ec;\n"
+        << "    return std::filesystem::exists(path, ec);\n"
+        << "}\n"
+        << "inline bool o_file_delete(const std::string& path) {\n"
+        << "    std::error_code ec;\n"
+        << "    return std::filesystem::remove(path, ec);\n"
+        << "}\n"
+        << "inline long long o_file_size(const std::string& path) {\n"
+        << "    std::error_code ec;\n"
+        << "    auto sz = std::filesystem::file_size(path, ec);\n"
+        << "    return ec ? -1LL : static_cast<long long>(sz);\n"
+        << "}\n\n";
 
     if (withDb) {
         out << "struct ODbConn {\n"
@@ -1391,7 +1454,9 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
     if (auto* c = dynamic_cast<const CallExpr*>(expr)) {
         std::ostringstream ss;
         if (auto* fnVar = dynamic_cast<const VarExpr*>(c->callee.get())) {
-            if (fnVar->name.rfind("o_db_", 0) == 0 || fnVar->name.rfind("o_math_", 0) == 0) {
+            if (fnVar->name.rfind("o_db_", 0) == 0 ||
+                fnVar->name.rfind("o_math_", 0) == 0 ||
+                fnVar->name.rfind("o_file_", 0) == 0) {
                 ss << fnVar->name;
             } else if (!currentClass_.empty() && currentClassMethods_.count(fnVar->name)) {
                 ss << fnVar->name;

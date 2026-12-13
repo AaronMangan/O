@@ -765,4 +765,32 @@ out_math="$("$TMP_DIR/math_test")"
 expected_math=$'4.5\n9\n1.2\n3.5\n10\n2\n4\n256\n3\n4\n4\ntrue\ntrue\n6\n36\n120'
 assert_eq "$expected_math" "$out_math" "math standard library (lib/math.o)"
 
+# 26. Test File Handling Standard Library (lib/file.o)
+cat > "$TMP_DIR/file_test.o" <<EOF
+include "$(pwd)/lib/file.o";
+
+function main() {
+    string p = "$TMP_DIR/sample.txt";
+    print fileExists(p);
+    print writeFile(p, "Hello");
+    print appendFile(p, " World");
+    print fileExists(p);
+    print fileSize(p);
+    print readFile(p);
+
+    File f = new File("$TMP_DIR/lines.txt").writeLines(["one", "two", "three"]);
+    array lines = f.readLines();
+    print \`lines=@lines\`;
+    print f.readAll();
+    print f.remove();
+    print deleteFile(p);
+    print fileExists(p);
+}
+EOF
+
+"$OC" "$TMP_DIR/file_test.o" -c config.json -o "$TMP_DIR/file_test"
+out_file="$("$TMP_DIR/file_test")"
+expected_file=$'false\ntrue\ntrue\ntrue\n11\nHello World\nlines=["one","two","three"]\none\ntwo\nthree\n\ntrue\ntrue\nfalse'
+assert_eq "$expected_file" "$out_file" "file handling standard library (lib/file.o)"
+
 echo "All tests passed!"

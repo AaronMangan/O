@@ -132,4 +132,29 @@ Include [lib/math.o](./lib/math.o) for standard math constants and functions:
 - Powers & trig: `sqrt(x)`, `pow(base, exp)`, `sin(x)`, `cos(x)`, `tan(x)`, `log(x)`, `exp(x)`
 - Integer helpers: `factorial(n)`, `isEven(n)`, `isOdd(n)`, `gcd(a, b)`, `lcm(a, b)`
 
+## File Handling Standard Library (`lib/file.o`)
+
+Include [lib/file.o](./lib/file.o) to read, write, append, and manage files:
+
+```o
+include "lib/file.o";
+
+function main() {
+    // Procedural API
+    writeFile("notes.txt", "Hello");
+    appendFile("notes.txt", ", O!");
+    print readFile("notes.txt");
+
+    // OOP API (supports chaining)
+    File f = new File("lines.txt").writeLines(["alpha", "beta"]);
+    print f.readAll();
+    print f.readLines();
+    print f.exists();
+    print f.size();
+    f.remove();
+    deleteFile("notes.txt");
+}
+```
+
+
 

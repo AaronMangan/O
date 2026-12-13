@@ -1,0 +1,84 @@
+/*
+ * O Standard File Handling Library
+ *
+ * Usage: include "lib/file.o";
+ */
+
+function readFile(string path) : string {
+    return o_file_read(path);
+}
+
+function writeFile(string path, string content) : boolean {
+    return o_file_write(path, content);
+}
+
+function appendFile(string path, string content) : boolean {
+    return o_file_append(path, content);
+}
+
+function readLines(string path) : array {
+    return o_file_read_lines(path);
+}
+
+function writeLines(string path, array lines) : boolean {
+    return o_file_write_lines(path, lines);
+}
+
+function fileExists(string path) : boolean {
+    return o_file_exists(path);
+}
+
+function deleteFile(string path) : boolean {
+    return o_file_delete(path);
+}
+
+function fileSize(string path) : integer {
+    return o_file_size(path);
+}
+
+class File {
+    public string path = "";
+
+    function constructor(string path) {
+        this.path = path;
+    }
+
+    method string getPath() : string {
+        return this.path;
+    }
+
+    method boolean exists() : boolean {
+        return o_file_exists(this.path);
+    }
+
+    method integer size() : integer {
+        return o_file_size(this.path);
+    }
+
+    method string readAll() : string {
+        return o_file_read(this.path);
+    }
+
+    method array readLines() : array {
+        return o_file_read_lines(this.path);
+    }
+
+    method self write(string content) {
+        o_file_write(this.path, content);
+        return this;
+    }
+
+    method self append(string content) {
+        o_file_append(this.path, content);
+        return this;
+    }
+
+    method self writeLines(array lines) {
+        o_file_write_lines(this.path, lines);
+        return this;
+    }
+
+    method boolean remove() : boolean {
+        return o_file_delete(this.path);
+    }
+}
