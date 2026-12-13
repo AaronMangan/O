@@ -73,36 +73,109 @@ bool Parser::isTypedVarStart() const {
     if (isBuiltinTypeToken(peek().type) && peek(1).type == TokenType::IDENT) {
         return true;
     }
-    if (peek().type == TokenType::IDENT && peek(1).type == TokenType::IDENT) {
-        return true;
+    if (peek().type == TokenType::IDENT) {
+        size_t i = 1;
+        while (peek(i).type == TokenType::DOT && peek(i + 1).type == TokenType::IDENT) {
+            i += 2;
+        }
+        if (peek(i).type == TokenType::IDENT) {
+            return true;
+        }
     }
     return false;
 }
 
+std::string Parser::parseQualifiedIdent() {
+    std::string result = expect(TokenType::IDENT, "Expected identifier").lexeme;
+    while (match(TokenType::DOT)) {
+        result += ".";
+        result += expect(TokenType::IDENT, "Expected identifier after '.'").lexeme;
+    }
+    return result;
+}
+
 Program Parser::parseProgram() {
     Program prog;
+    std::string currentNs;
     while (!isAtEnd()) {
         if (match(TokenType::KW_INCLUDE)) {
             const Token& pathTok = expect(TokenType::STRING_LIT, "Expected file path string after 'include'");
             expect(TokenType::SEMICOLON, "Expected ';' after include statement");
             prog.includes.push_back(pathTok.lexeme);
+        } else if (match(TokenType::KW_NAMESPACE)) {
+            std::string nsName = parseQualifiedIdent();
+            if (match(TokenType::LBRACE)) {
+                while (!check(TokenType::RBRACE) && !isAtEnd()) {
+                    if (match(TokenType::KW_TYPE)) {
+                        const Token& nameTok = expect(TokenType::IDENT, "Expected type alias name after 'type'");
+                        expect(TokenType::OP_ASSIGN, "Expected '=' after type alias name");
+                        TypeAliasDecl ta;
+                        ta.name = nameTok.lexeme;
+                        ta.ns = nsName;
+                        ta.line = nameTok.line;
+                        if (isBuiltinTypeToken(peek().type)) {
+                            ta.targetType = canonicalTypeFromToken(advance());
+                        } else {
+                            ta.targetType = parseQualifiedIdent();
+                        }
+                        expect(TokenType::SEMICOLON, "Expected ';' after type alias declaration");
+                        prog.typeAliases.push_back(std::move(ta));
+                    } else if (match(TokenType::KW_FUNCTION)) {
+                        FunctionDecl fn = parseFunction();
+                        fn.ns = nsName;
+                        prog.functions.push_back(std::move(fn));
+                    } else if (match(TokenType::KW_CLASS)) {
+                        ClassDecl cls = parseClass();
+                        cls.ns = nsName;
+                        prog.classes.push_back(std::move(cls));
+                    } else {
+                        prog.topLevelStmts.push_back(parseStatement());
+                    }
+                }
+                expect(TokenType::RBRACE, "Expected '}' after namespace block");
+            } else {
+                expect(TokenType::SEMICOLON, "Expected ';' or '{' after namespace name");
+                currentNs = nsName;
+                if (prog.namespaceName.empty()) {
+                    prog.namespaceName = nsName;
+                }
+            }
+        } else if (match(TokenType::KW_USE)) {
+            UseDecl u;
+            u.line = previous().line;
+            u.pathSegments.push_back(expect(TokenType::IDENT, "Expected namespace or module name after 'use'").lexeme);
+            while (match(TokenType::DOT)) {
+                u.pathSegments.push_back(expect(TokenType::IDENT, "Expected identifier after '.' in 'use'").lexeme);
+            }
+            if ((check(TokenType::OP_ASSIGN) && peek().lexeme == "as") ||
+                (check(TokenType::IDENT) && peek().lexeme == "as")) {
+                advance();
+                u.alias = expect(TokenType::IDENT, "Expected alias name after 'as'").lexeme;
+            }
+            expect(TokenType::SEMICOLON, "Expected ';' after 'use' statement");
+            prog.uses.push_back(std::move(u));
         } else if (match(TokenType::KW_TYPE)) {
             const Token& nameTok = expect(TokenType::IDENT, "Expected type alias name after 'type'");
             expect(TokenType::OP_ASSIGN, "Expected '=' after type alias name");
             TypeAliasDecl ta;
             ta.name = nameTok.lexeme;
+            ta.ns = currentNs;
             ta.line = nameTok.line;
             if (isBuiltinTypeToken(peek().type)) {
                 ta.targetType = canonicalTypeFromToken(advance());
             } else {
-                ta.targetType = expect(TokenType::IDENT, "Expected target type name").lexeme;
+                ta.targetType = parseQualifiedIdent();
             }
             expect(TokenType::SEMICOLON, "Expected ';' after type alias declaration");
             prog.typeAliases.push_back(std::move(ta));
         } else if (match(TokenType::KW_FUNCTION)) {
-            prog.functions.push_back(parseFunction());
+            FunctionDecl fn = parseFunction();
+            fn.ns = currentNs;
+            prog.functions.push_back(std::move(fn));
         } else if (match(TokenType::KW_CLASS)) {
-            prog.classes.push_back(parseClass());
+            ClassDecl cls = parseClass();
+            cls.ns = currentNs;
+            prog.classes.push_back(std::move(cls));
         } else {
             prog.topLevelStmts.push_back(parseStatement());
         }
@@ -240,8 +313,11 @@ StmtPtr Parser::parseStatement() {
 
 StmtPtr Parser::parseTypedVarDecl() {
     auto stmt = std::make_unique<VarDeclStmt>();
-    const Token& typeTok = advance();
-    stmt->typeName = canonicalTypeFromToken(typeTok);
+    if (isBuiltinTypeToken(peek().type)) {
+        stmt->typeName = canonicalTypeFromToken(advance());
+    } else {
+        stmt->typeName = parseQualifiedIdent();
+    }
     const Token& nameTok = expect(TokenType::IDENT, "Expected variable name after type");
     stmt->name = nameTok.lexeme;
     stmt->line = nameTok.line;
@@ -262,17 +338,18 @@ StmtPtr Parser::parseVarDecl() {
         stmt->name = nameTok.lexeme;
         stmt->line = nameTok.line;
         stmt->col = nameTok.column;
+    } else if (isTypedVarStart()) {
+        const Token& first = peek();
+        stmt->typeName = parseQualifiedIdent();
+        const Token& nameTok = expect(TokenType::IDENT, "Expected variable name after type");
+        stmt->name = nameTok.lexeme;
+        stmt->line = first.line;
+        stmt->col = first.column;
     } else {
         const Token& first = expect(TokenType::IDENT, "Expected variable name or type");
         stmt->line = first.line;
         stmt->col = first.column;
-
-        if (check(TokenType::IDENT)) {
-            stmt->typeName = first.lexeme;
-            stmt->name = advance().lexeme;
-        } else {
-            stmt->name = first.lexeme;
-        }
+        stmt->name = first.lexeme;
     }
 
     expect(TokenType::OP_ASSIGN, "Expected '=' or 'as' in variable declaration");
@@ -719,11 +796,11 @@ ExprPtr Parser::parsePrimary() {
         return node;
     }
     if (match(TokenType::KW_NEW)) {
-        const Token& cls = expect(TokenType::IDENT, "Expected class name after 'new'");
+        const Token& cls = peek();
         auto node = std::make_unique<NewExpr>();
         node->line = cls.line;
         node->col = cls.column;
-        node->className = cls.lexeme;
+        node->className = parseQualifiedIdent();
         expect(TokenType::LPAREN, "Expected '(' after class name");
         if (!check(TokenType::RPAREN)) {
             do {

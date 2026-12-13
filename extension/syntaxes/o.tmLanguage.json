@@ -111,7 +111,7 @@
       "patterns": [
         {
           "name": "keyword.control.o",
-          "match": "\\b(if|where|else|otherwise|while|until|for|foreach|loop|return|include)\\b"
+          "match": "\\b(if|where|else|otherwise|while|until|for|foreach|loop|return|include|namespace|use)\\b"
         },
         {
           "name": "keyword.declaration.o",

@@ -183,6 +183,7 @@ struct Param {
 
 struct FunctionDecl {
     std::string name;
+    std::string ns;
     std::vector<Param> params;
     std::string returnType; // empty if inferred
     std::unique_ptr<BlockStmt> body;
@@ -200,6 +201,7 @@ struct FieldDecl {
 
 struct ClassDecl {
     std::string name;
+    std::string ns;
     std::vector<FieldDecl> fields;
     std::vector<FunctionDecl> methods;
     int line = 1;
@@ -207,11 +209,20 @@ struct ClassDecl {
 
 struct TypeAliasDecl {
     std::string name;
+    std::string ns;
     std::string targetType;
     int line = 1;
 };
 
+struct UseDecl {
+    std::vector<std::string> pathSegments;
+    std::string alias;
+    int line = 1;
+};
+
 struct Program {
+    std::string namespaceName;
+    std::vector<UseDecl> uses;
     std::vector<std::string> includes;
     std::vector<TypeAliasDecl> typeAliases;
     std::vector<ClassDecl> classes;

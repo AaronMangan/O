@@ -76,6 +76,8 @@ LanguageConfig LanguageConfig::defaults() {
     cfg.registerAlias("input", TokenType::KW_INPUT);
     cfg.registerAlias("wait", TokenType::KW_WAIT);
     cfg.registerAlias("include", TokenType::KW_INCLUDE);
+    cfg.registerAlias("namespace", TokenType::KW_NAMESPACE);
+    cfg.registerAlias("use", TokenType::KW_USE);
     cfg.registerAlias("type", TokenType::KW_TYPE);
     cfg.registerAlias("return", TokenType::KW_RETURN);
     cfg.registerAlias("if", TokenType::KW_IF);
@@ -139,6 +141,8 @@ void LanguageConfig::loadFromJsonString(const std::string& jsonStr) {
         {"input", TokenType::KW_INPUT},
         {"wait", TokenType::KW_WAIT},
         {"include", TokenType::KW_INCLUDE},
+        {"namespace", TokenType::KW_NAMESPACE},
+        {"use", TokenType::KW_USE},
         {"type", TokenType::KW_TYPE},
         {"return", TokenType::KW_RETURN},
         {"if", TokenType::KW_IF},

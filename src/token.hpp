@@ -15,6 +15,8 @@ enum class TokenType {
     KW_INPUT,
     KW_WAIT,
     KW_INCLUDE,
+    KW_NAMESPACE,
+    KW_USE,
     KW_TYPE,
     KW_RETURN,
     KW_IF,
@@ -103,6 +105,8 @@ inline std::string tokenTypeName(TokenType t) {
         case TokenType::KW_INPUT: return "input";
         case TokenType::KW_WAIT: return "wait";
         case TokenType::KW_INCLUDE: return "include";
+        case TokenType::KW_NAMESPACE: return "namespace";
+        case TokenType::KW_USE: return "use";
         case TokenType::KW_TYPE: return "type";
         case TokenType::KW_RETURN: return "return";
         case TokenType::KW_IF: return "if";

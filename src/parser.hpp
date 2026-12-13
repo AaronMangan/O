@@ -30,6 +30,7 @@ private:
     bool isBuiltinTypeToken(TokenType t) const;
     std::string canonicalTypeFromToken(const Token& tok) const;
     bool isTypedVarStart() const;
+    std::string parseQualifiedIdent();
 
     FunctionDecl parseFunction(bool isPublic = true);
     ClassDecl parseClass();

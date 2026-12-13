@@ -91,6 +91,27 @@ Run the end-to-end test suite:
 make test
 ```
 
+## Namespaces & Imports (`namespace` / `use`)
+
+Files can declare a `namespace` and be imported with `use` instead of file-path `include`s:
+
+```o
+// lib/math.o
+namespace Lib.Math;
+```
+
+```o
+// app.o
+use Lib.Math as M;
+use Examples.Invoice;
+
+function main() {
+    print M.sqrt(25.0);
+    print Lib.Math.pow(2.0, 4.0);
+    Invoice inv = new Examples.Invoice("Aaron", 99.5);
+}
+```
+
 ## Database Connection Library (`lib/db.o`)
 
 Include [lib/db.o](./lib/db.o) to connect to **MySQL**, **SQLite**, or **PostgreSQL** databases:

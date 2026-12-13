@@ -3,6 +3,8 @@
 #include "lexer.hpp"
 #include "parser.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -16,7 +18,89 @@ namespace fs = std::filesystem;
 
 namespace {
 
+std::string toLowerStr(const std::string& s) {
+    std::string out = s;
+    for (char& c : out) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
+
+std::vector<fs::path> resolveUseTargets(const o::UseDecl& useDecl,
+                                        const fs::path& baseDir,
+                                        const fs::path& projectRoot) {
+    std::vector<fs::path> roots;
+    if (!baseDir.empty()) roots.push_back(baseDir);
+    if (!projectRoot.empty()) roots.push_back(projectRoot);
+    roots.push_back(fs::current_path());
+
+    std::string exactRel;
+    std::string lowerRel;
+    for (size_t i = 0; i < useDecl.pathSegments.size(); ++i) {
+        if (i > 0) {
+            exactRel += "/";
+            lowerRel += "/";
+        }
+        exactRel += useDecl.pathSegments[i];
+        lowerRel += toLowerStr(useDecl.pathSegments[i]);
+    }
+
+    std::string parentExactRel;
+    std::string parentLowerRel;
+    if (useDecl.pathSegments.size() >= 2) {
+        for (size_t i = 0; i + 1 < useDecl.pathSegments.size(); ++i) {
+            if (i > 0) {
+                parentExactRel += "/";
+                parentLowerRel += "/";
+            }
+            parentExactRel += useDecl.pathSegments[i];
+            parentLowerRel += toLowerStr(useDecl.pathSegments[i]);
+        }
+    }
+
+    std::string lastExact = useDecl.pathSegments.back();
+    std::string lastLower = toLowerStr(lastExact);
+
+    for (const auto& root : roots) {
+        std::vector<fs::path> candidates = {
+            root / (exactRel + ".o"),
+            root / (lowerRel + ".o"),
+        };
+        if (!parentExactRel.empty()) {
+            candidates.push_back(root / (parentExactRel + ".o"));
+            candidates.push_back(root / (parentLowerRel + ".o"));
+        }
+        candidates.push_back(root / (lastExact + ".o"));
+        candidates.push_back(root / (lastLower + ".o"));
+
+        for (const auto& cand : candidates) {
+            if (fs::exists(cand) && fs::is_regular_file(cand)) {
+                return {cand};
+            }
+        }
+
+        for (const auto& dirRel : {exactRel, lowerRel}) {
+            fs::path dirPath = root / dirRel;
+            if (fs::exists(dirPath) && fs::is_directory(dirPath)) {
+                std::vector<fs::path> files;
+                for (const auto& entry : fs::directory_iterator(dirPath)) {
+                    if (entry.is_regular_file() && entry.path().extension() == ".o") {
+                        files.push_back(entry.path());
+                    }
+                }
+                std::sort(files.begin(), files.end());
+                if (!files.empty()) return files;
+            }
+        }
+    }
+
+    std::ostringstream err;
+    err << "Could not resolve 'use " << exactRel << "' at line " << useDecl.line;
+    throw std::runtime_error(err.str());
+}
+
 void loadProgramWithIncludes(const fs::path& filePath,
+                             const fs::path& projectRoot,
                              const o::LanguageConfig& config,
                              std::unordered_set<std::string>& visited,
                              o::Program& merged) {
@@ -42,10 +126,20 @@ void loadProgramWithIncludes(const fs::path& filePath,
     fs::path baseDir = filePath.parent_path();
     for (const auto& inc : part.includes) {
         fs::path incPath = baseDir.empty() ? fs::path(inc) : (baseDir / inc);
-        if (!fs::exists(incPath) && fs::exists(inc)) {
+        if (!fs::exists(incPath) && !projectRoot.empty() && fs::exists(projectRoot / inc)) {
+            incPath = projectRoot / inc;
+        } else if (!fs::exists(incPath) && fs::exists(inc)) {
             incPath = fs::path(inc);
         }
-        loadProgramWithIncludes(incPath, config, visited, merged);
+        loadProgramWithIncludes(incPath, projectRoot, config, visited, merged);
+    }
+
+    for (const auto& useDecl : part.uses) {
+        auto targets = resolveUseTargets(useDecl, baseDir, projectRoot);
+        for (const auto& target : targets) {
+            loadProgramWithIncludes(target, projectRoot, config, visited, merged);
+        }
+        merged.uses.push_back(useDecl);
     }
 
     for (auto& ta : part.typeAliases) merged.typeAliases.push_back(std::move(ta));
@@ -117,8 +211,14 @@ int main(int argc, char** argv) {
 
     try {
         o::LanguageConfig config = o::LanguageConfig::defaults();
+        fs::path projectRoot = fs::current_path();
         if (!configPath.empty()) {
             config = o::LanguageConfig::fromFile(configPath);
+            std::error_code ec;
+            fs::path absCfg = fs::weakly_canonical(fs::path(configPath), ec);
+            if (!ec && !absCfg.parent_path().empty()) {
+                projectRoot = absCfg.parent_path();
+            }
         } else {
             fs::path foundConfig;
             std::error_code ec;
@@ -148,12 +248,16 @@ int main(int argc, char** argv) {
             }
             if (!foundConfig.empty()) {
                 config = o::LanguageConfig::fromFile(foundConfig.string());
+                fs::path absCfg = fs::weakly_canonical(foundConfig, ec);
+                if (!ec && !absCfg.parent_path().empty()) {
+                    projectRoot = absCfg.parent_path();
+                }
             }
         }
 
         o::Program program;
         std::unordered_set<std::string> visitedFiles;
-        loadProgramWithIncludes(fs::path(inputPath), config, visitedFiles, program);
+        loadProgramWithIncludes(fs::path(inputPath), projectRoot, config, visitedFiles, program);
 
         o::CodeGenerator codegen;
         std::string cppCode = codegen.generate(program);

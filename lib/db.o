@@ -7,6 +7,8 @@
  *  - PostgreSQL ("postgres") via libpq
  */
 
+namespace Lib.Db;
+
 class Database {
     public string driver = "";
     public string host = "";

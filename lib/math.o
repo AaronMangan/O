@@ -4,6 +4,8 @@
  * Usage: include "lib/math.o";
  */
 
+namespace Lib.Math;
+
 function pi() : float {
     return 3.14159265358979323846;
 }

@@ -4,6 +4,8 @@
  * Usage: include "lib/file.o";
  */
 
+namespace Lib.File;
+
 function readFile(string path) : string {
     return o_file_read(path);
 }

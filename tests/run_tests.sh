@@ -665,8 +665,26 @@ out_chain="$("$TMP_DIR/chaining")"
 assert_eq "Aaron:56.35:discount already provided:Sent" "$out_chain" "chainable class methods"
 
 # 23. Test user-defined types (class types, type aliases, @obj.method() interpolation, unknown type error)
-cat > "$TMP_DIR/user_types.o" <<'EOF'
-include "examples/invoice.o";
+cat > "$TMP_DIR/user_invoice.o" <<'EOF'
+class Invoice {
+    set string customerName = null;
+    set float amount = null;
+    set string notes = null;
+    set string status = null;
+
+    function constructor(string customerName, float amount) {
+        this.customerName = customerName;
+        this.amount = amount;
+    }
+    method self addNotes(string notes) { this.notes += notes; return this; }
+    method self setStatus(string status) { this.status = status; return this; }
+    method string getCustomerName() { return this.customerName; }
+    method string getStatus() { return this.status; }
+}
+EOF
+
+cat > "$TMP_DIR/user_types.o" <<EOF
+include "$TMP_DIR/user_invoice.o";
 
 type UserId = integer;
 type CustomerInvoice = Invoice;
@@ -676,7 +694,7 @@ function generateUserInvoice() : Invoice {
 }
 
 function printInvoiceSummary(CustomerInvoice inv, UserId uid) {
-    print `UID=@uid Name=@inv.getCustomerName() Status=@inv.getStatus()`;
+    print \`UID=@uid Name=@inv.getCustomerName() Status=@inv.getStatus()\`;
 }
 
 function main() {
@@ -792,5 +810,54 @@ EOF
 out_file="$("$TMP_DIR/file_test")"
 expected_file=$'false\ntrue\ntrue\ntrue\n11\nHello World\nlines=["one","two","three"]\none\ntwo\nthree\n\ntrue\ntrue\nfalse'
 assert_eq "$expected_file" "$out_file" "file handling standard library (lib/file.o)"
+
+# 27. Test namespaces and 'use' imports (qualified, aliased, and collision-free)
+mkdir -p "$TMP_DIR/NsPkg"
+cat > "$TMP_DIR/NsPkg/alpha.o" <<'EOF'
+namespace NsPkg.Alpha;
+
+function greet() : string {
+    return "Hello from Alpha";
+}
+
+class Widget {
+    public string label;
+    function constructor(string l) {
+        this.label = l;
+    }
+}
+EOF
+
+cat > "$TMP_DIR/NsPkg/beta.o" <<'EOF'
+namespace NsPkg.Beta;
+
+function greet() : string {
+    return "Hello from Beta";
+}
+EOF
+
+cat > "$TMP_DIR/ns_main.o" <<EOF
+use Lib.Math as M;
+use NsPkg.Alpha;
+use NsPkg.Beta;
+
+function main() {
+    print M.sqrt(25.0);
+    print Lib.Math.pow(2.0, 4.0);
+    print NsPkg.Alpha.greet();
+    print NsPkg.Beta.greet();
+
+    NsPkg.Alpha.Widget w = new NsPkg.Alpha.Widget("Gear");
+    print w.label;
+
+    Widget w2 = new Widget("Bolt");
+    print w2.label;
+}
+EOF
+
+"$OC" "$TMP_DIR/ns_main.o" -c config.json -o "$TMP_DIR/ns_main"
+out_ns="$("$TMP_DIR/ns_main")"
+expected_ns=$'5\n16\nHello from Alpha\nHello from Beta\nGear\nBolt'
+assert_eq "$expected_ns" "$out_ns" "namespaces and use imports"
 
 echo "All tests passed!"

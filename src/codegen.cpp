@@ -25,8 +25,34 @@ std::string CodeGenerator::escapeCppString(const std::string& s) {
     return out;
 }
 
+std::string CodeGenerator::mangleNs(const std::string& ns) {
+    std::string out;
+    for (char c : ns) {
+        if (c == '.') out += "__";
+        else out.push_back(c);
+    }
+    return out;
+}
+
+std::string CodeGenerator::expandNsAlias(const std::string& name) const {
+    auto dot = name.find('.');
+    if (dot != std::string::npos) {
+        std::string head = name.substr(0, dot);
+        auto it = nsAliases_.find(head);
+        if (it != nsAliases_.end()) {
+            return it->second + name.substr(dot);
+        }
+    } else {
+        auto it = nsAliases_.find(name);
+        if (it != nsAliases_.end()) {
+            return it->second;
+        }
+    }
+    return name;
+}
+
 std::string CodeGenerator::resolveType(const std::string& oType) const {
-    std::string cur = oType;
+    std::string cur = expandNsAlias(oType);
     std::unordered_set<std::string> seen;
     while (!cur.empty()) {
         auto it = typeAliases_.find(cur);
@@ -34,7 +60,7 @@ std::string CodeGenerator::resolveType(const std::string& oType) const {
         if (!seen.insert(cur).second) {
             throw std::runtime_error("Cyclic type alias detected involving '" + cur + "'");
         }
-        cur = it->second;
+        cur = expandNsAlias(it->second);
     }
     return cur;
 }
@@ -48,11 +74,12 @@ std::string CodeGenerator::mapType(const std::string& rawType) const {
     if (oType == "bool" || oType == "boolean") return "bool";
     if (oType == "array") return "OArrayPtr";
     if ((oType == "self" || oType == "this") && !currentClass_.empty()) {
-        return "std::shared_ptr<o_cls_" + currentClass_ + ">";
+        return "std::shared_ptr<" + classCppNames_.at(currentClass_) + ">";
     }
     if (oType == "object") return "auto";
     if (oType == "void") return "void";
-    if (classes_.count(oType)) return "std::shared_ptr<o_cls_" + oType + ">";
+    auto cit = classCppNames_.find(oType);
+    if (cit != classCppNames_.end()) return "std::shared_ptr<" + cit->second + ">";
     return oType;
 }
 
@@ -82,7 +109,17 @@ std::string CodeGenerator::cppToOType(const std::string& cppType) const {
     if (cppType == "OValue" || cppType == "auto") return "any";
     const std::string prefix = "std::shared_ptr<o_cls_";
     if (cppType.rfind(prefix, 0) == 0 && cppType.back() == '>') {
-        return cppType.substr(prefix.size(), cppType.size() - prefix.size() - 1);
+        std::string mangled = cppType.substr(prefix.size(), cppType.size() - prefix.size() - 1);
+        std::string dotted;
+        for (size_t i = 0; i < mangled.size(); ++i) {
+            if (i + 1 < mangled.size() && mangled[i] == '_' && mangled[i + 1] == '_') {
+                dotted += ".";
+                ++i;
+            } else {
+                dotted.push_back(mangled[i]);
+            }
+        }
+        return dotted;
     }
     return cppType;
 }
@@ -100,6 +137,10 @@ void CodeGenerator::checkAssignable(const std::string& rawExpected, const std::s
     std::string actual = resolveType(rawActual);
     if (expected.empty() || expected == "any" || actual.empty() || actual == "any") return;
     if (expected == actual) return;
+    if (classCppNames_.count(expected) && classCppNames_.count(actual) &&
+        classCppNames_.at(expected) == classCppNames_.at(actual)) {
+        return;
+    }
     if (expected == "float" && actual == "integer") return;
     if ((expected == "self" || expected == "this") &&
         (actual == currentClass_ || actual == "self" || actual == "this")) {
@@ -128,7 +169,7 @@ std::string CodeGenerator::inferExprType(
     if (dynamic_cast<const IndexExpr*>(expr)) return "OValue";
     if (dynamic_cast<const NullLitExpr*>(expr)) return "std::nullptr_t";
     if (dynamic_cast<const ThisExpr*>(expr)) {
-        return currentClass_.empty() ? "void" : ("std::shared_ptr<o_cls_" + currentClass_ + ">");
+        return currentClass_.empty() ? "void" : ("std::shared_ptr<" + classCppNames_.at(currentClass_) + ">");
     }
     if (auto* v = dynamic_cast<const VarExpr*>(expr)) {
         auto it = env.find(v->name);
@@ -143,7 +184,11 @@ std::string CodeGenerator::inferExprType(
         return "auto";
     }
     if (auto* n = dynamic_cast<const NewExpr*>(expr)) {
-        return "std::shared_ptr<o_cls_" + n->className + ">";
+        return "std::shared_ptr<" +
+               (classCppNames_.count(resolveType(n->className))
+                    ? classCppNames_.at(resolveType(n->className))
+                    : ("o_cls_" + n->className)) +
+               ">";
     }
     if (auto* c = dynamic_cast<const CallExpr*>(expr)) {
         if (auto* fnVar = dynamic_cast<const VarExpr*>(c->callee.get())) {
@@ -953,13 +998,15 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
 
 void CodeGenerator::emitClassForwardDecls(std::ostringstream& out, const Program& program) const {
     for (const auto& cls : program.classes) {
-        out << "struct o_cls_" << cls.name << ";\n";
+        std::string key = cls.ns.empty() ? cls.name : (cls.ns + "." + cls.name);
+        out << "struct " << classCppNames_.at(key) << ";\n";
     }
     if (!program.classes.empty()) out << "\n";
 }
 
 void CodeGenerator::emitFunctionDecl(std::ostringstream& out, const FunctionDecl& fn) const {
-    std::string retType = fnReturnTypes_.at(fn.name);
+    std::string key = fn.ns.empty() ? fn.name : (fn.ns + "." + fn.name);
+    std::string retType = fnReturnTypes_.at(key);
     std::vector<std::string> tplParams;
     for (size_t i = 0; i < fn.params.size(); ++i) {
         if (fn.params[i].typeName == "object") {
@@ -974,7 +1021,7 @@ void CodeGenerator::emitFunctionDecl(std::ostringstream& out, const FunctionDecl
         }
         out << ">\n";
     }
-    out << retType << " o_fn_" << fn.name << "(";
+    out << retType << " " << fnCppNames_.at(key) << "(";
     for (size_t i = 0; i < fn.params.size(); ++i) {
         if (i > 0) out << ", ";
         std::string pt;
@@ -989,12 +1036,14 @@ void CodeGenerator::emitFunctionDecl(std::ostringstream& out, const FunctionDecl
 }
 
 void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
-    currentClass_ = cls.name;
+    std::string key = cls.ns.empty() ? cls.name : (cls.ns + "." + cls.name);
+    std::string cppCls = classCppNames_.at(key);
+    currentClass_ = key;
     currentClassMethods_.clear();
     for (const auto& m : cls.methods) {
         currentClassMethods_.insert(m.name);
     }
-    out << "struct o_cls_" << cls.name << " : public std::enable_shared_from_this<o_cls_" << cls.name << "> {\n";
+    out << "struct " << cppCls << " : public std::enable_shared_from_this<" << cppCls << "> {\n";
 
     std::unordered_map<std::string, std::string> classEnv;
     for (const auto& f : cls.fields) {
@@ -1035,7 +1084,7 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
     }
     if (ctor) {
         out << (ctor->isPublic ? "public:\n" : "private:\n");
-        out << "    o_cls_" << cls.name << "(";
+        out << "    " << cppCls << "(";
         std::unordered_map<std::string, std::string> ctorEnv = classEnv;
         for (size_t i = 0; i < ctor->params.size(); ++i) {
             if (i > 0) out << ", ";
@@ -1062,7 +1111,7 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
                                          ? inferBlockReturnType(m.body.get(), mEnv)
                                          : mapType(m.returnType));
         if (m.returnType == "object" && retType == "void") {
-            retType = "std::shared_ptr<o_cls_" + cls.name + ">";
+            retType = "std::shared_ptr<" + cppCls + ">";
         }
         out << (m.isPublic ? "public:\n" : "private:\n");
         out << "    " << retType << " " << m.name << "(";
@@ -1098,6 +1147,7 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
 }
 
 void CodeGenerator::emitFunction(std::ostringstream& out, const FunctionDecl& fn) {
+    std::string key = fn.ns.empty() ? fn.name : (fn.ns + "." + fn.name);
     std::unordered_map<std::string, std::string> env;
     std::vector<std::string> tplParams;
     for (size_t i = 0; i < fn.params.size(); ++i) {
@@ -1109,7 +1159,7 @@ void CodeGenerator::emitFunction(std::ostringstream& out, const FunctionDecl& fn
             env[p.name] = p.typeName.empty() ? "std::string" : mapType(p.typeName);
         }
     }
-    std::string retType = fnReturnTypes_.at(fn.name);
+    std::string retType = fnReturnTypes_.at(key);
     if (!tplParams.empty()) {
         out << "template <";
         for (size_t i = 0; i < tplParams.size(); ++i) {
@@ -1118,7 +1168,7 @@ void CodeGenerator::emitFunction(std::ostringstream& out, const FunctionDecl& fn
         }
         out << ">\n";
     }
-    out << retType << " o_fn_" << fn.name << "(";
+    out << retType << " " << fnCppNames_.at(key) << "(";
     for (size_t i = 0; i < fn.params.size(); ++i) {
         if (i > 0) out << ", ";
         std::string pt;
@@ -1442,8 +1492,11 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
         return emitExpr(m->object.get(), env) + "->" + m->member;
     }
     if (auto* n = dynamic_cast<const NewExpr*>(expr)) {
+        std::string resolved = resolveType(n->className);
+        auto cit = classCppNames_.find(resolved);
+        std::string cppCls = (cit != classCppNames_.end()) ? cit->second : ("o_cls_" + resolved);
         std::ostringstream ss;
-        ss << "std::make_shared<o_cls_" << n->className << ">(";
+        ss << "std::make_shared<" << cppCls << ">(";
         for (size_t i = 0; i < n->args.size(); ++i) {
             if (i > 0) ss << ", ";
             ss << emitExpr(n->args[i].get(), env);
@@ -1461,7 +1514,45 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
             } else if (!currentClass_.empty() && currentClassMethods_.count(fnVar->name)) {
                 ss << fnVar->name;
             } else {
-                ss << "o_fn_" << fnVar->name;
+                auto fit = fnCppNames_.find(fnVar->name);
+                ss << (fit != fnCppNames_.end() ? fit->second : ("o_fn_" + fnVar->name));
+            }
+        } else if (auto* mem = dynamic_cast<const MemberExpr*>(c->callee.get())) {
+            // Check if mem is a namespace-qualified function call like Lib.Math.sqrt(...) or M.sqrt(...)
+            std::vector<std::string> parts;
+            const Expr* cur = mem->object.get();
+            bool isChain = true;
+            parts.push_back(mem->member);
+            while (auto* sub = dynamic_cast<const MemberExpr*>(cur)) {
+                parts.push_back(sub->member);
+                cur = sub->object.get();
+            }
+            if (auto* rootVar = dynamic_cast<const VarExpr*>(cur)) {
+                if (!env.count(rootVar->name)) {
+                    parts.push_back(rootVar->name);
+                } else {
+                    isChain = false;
+                }
+            } else {
+                isChain = false;
+            }
+            if (isChain && parts.size() >= 2) {
+                std::reverse(parts.begin(), parts.end());
+                std::string nsPrefix;
+                for (size_t i = 0; i + 1 < parts.size(); ++i) {
+                    if (i > 0) nsPrefix += ".";
+                    nsPrefix += parts[i];
+                }
+                nsPrefix = expandNsAlias(nsPrefix);
+                std::string qualFn = nsPrefix + "." + parts.back();
+                auto fit = fnCppNames_.find(qualFn);
+                if (fit != fnCppNames_.end()) {
+                    ss << fit->second;
+                } else {
+                    ss << emitExpr(c->callee.get(), env);
+                }
+            } else {
+                ss << emitExpr(c->callee.get(), env);
             }
         } else {
             ss << emitExpr(c->callee.get(), env);
@@ -1530,20 +1621,63 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
 
 std::string CodeGenerator::generate(const Program& program) {
     classes_.clear();
+    classCppNames_.clear();
     typeAliases_.clear();
     fnReturnTypes_.clear();
+    fnCppNames_.clear();
+    nsAliases_.clear();
+    knownNamespaces_.clear();
     tempCounter_ = 0;
 
+    for (const auto& u : program.uses) {
+        if (!u.alias.empty()) {
+            std::string full;
+            for (size_t i = 0; i < u.pathSegments.size(); ++i) {
+                if (i > 0) full += ".";
+                full += u.pathSegments[i];
+            }
+            nsAliases_[u.alias] = full;
+        }
+    }
+
     for (const auto& ta : program.typeAliases) {
-        typeAliases_[ta.name] = ta.targetType;
+        std::string qname = ta.ns.empty() ? ta.name : (ta.ns + "." + ta.name);
+        typeAliases_[qname] = ta.targetType;
+        if (!typeAliases_.count(ta.name)) {
+            typeAliases_[ta.name] = ta.targetType;
+        }
+        if (!ta.ns.empty()) knownNamespaces_.insert(ta.ns);
     }
+
     for (const auto& cls : program.classes) {
-        classes_[cls.name] = &cls;
+        std::string qname = cls.ns.empty() ? cls.name : (cls.ns + "." + cls.name);
+        std::string cppName = cls.ns.empty() ? ("o_cls_" + cls.name)
+                                             : ("o_cls_" + mangleNs(cls.ns) + "__" + cls.name);
+        classes_[qname] = &cls;
+        classCppNames_[qname] = cppName;
+        if (!classes_.count(cls.name)) {
+            classes_[cls.name] = &cls;
+            classCppNames_[cls.name] = cppName;
+        }
+        if (!cls.ns.empty()) knownNamespaces_.insert(cls.ns);
     }
+
+    for (const auto& fn : program.functions) {
+        std::string qname = fn.ns.empty() ? fn.name : (fn.ns + "." + fn.name);
+        std::string cppName = fn.ns.empty() ? ("o_fn_" + fn.name)
+                                            : ("o_fn_" + mangleNs(fn.ns) + "__" + fn.name);
+        fnCppNames_[qname] = cppName;
+        if (!fnCppNames_.count(fn.name)) {
+            fnCppNames_[fn.name] = cppName;
+        }
+        if (!fn.ns.empty()) knownNamespaces_.insert(fn.ns);
+    }
+
     // Fixed-point pass so forward-referenced function return types resolve cleanly
     for (size_t pass = 0; pass <= program.functions.size(); ++pass) {
         bool changed = false;
         for (const auto& fn : program.functions) {
+            std::string qname = fn.ns.empty() ? fn.name : (fn.ns + "." + fn.name);
             std::unordered_map<std::string, std::string> env;
             for (const auto& p : fn.params) {
                 env[p.name] = p.typeName.empty() ? "std::string" : mapTypeChecked(p.typeName, fn.line);
@@ -1551,9 +1685,12 @@ std::string CodeGenerator::generate(const Program& program) {
             std::string ret = fn.returnType.empty()
                                   ? inferBlockReturnType(fn.body.get(), env)
                                   : mapTypeChecked(fn.returnType, fn.line);
-            auto it = fnReturnTypes_.find(fn.name);
+            auto it = fnReturnTypes_.find(qname);
             if (it == fnReturnTypes_.end() || it->second != ret) {
-                fnReturnTypes_[fn.name] = ret;
+                fnReturnTypes_[qname] = ret;
+                if (!fnReturnTypes_.count(fn.name) || fn.ns.empty()) {
+                    fnReturnTypes_[fn.name] = ret;
+                }
                 changed = true;
             }
         }

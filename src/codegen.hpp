@@ -14,13 +14,19 @@ public:
 
 private:
     std::unordered_map<std::string, std::string> fnReturnTypes_;
+    std::unordered_map<std::string, std::string> fnCppNames_;
     std::unordered_map<std::string, const ClassDecl*> classes_;
+    std::unordered_map<std::string, std::string> classCppNames_;
     std::unordered_map<std::string, std::string> typeAliases_;
+    std::unordered_map<std::string, std::string> nsAliases_;
+    std::unordered_set<std::string> knownNamespaces_;
     std::string currentClass_;
     std::unordered_set<std::string> currentClassMethods_;
     std::string currentReturnOType_;
     size_t tempCounter_ = 0;
 
+    static std::string mangleNs(const std::string& ns);
+    std::string expandNsAlias(const std::string& name) const;
     std::string resolveType(const std::string& oType) const;
     std::string mapType(const std::string& oType) const;
     std::string mapTypeChecked(const std::string& oType, int line) const;
