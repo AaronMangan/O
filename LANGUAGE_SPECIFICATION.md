@@ -87,6 +87,59 @@ Classes have:
     - Inheritance: `class Child extends Parent` with virtual method overriding and polymorphic assignment
     - Are assigned with the . operator (which may then be aliases to -> for example)
 
+### Access Modifiers
+
+- `public` (default if omitted): accessible anywhere.
+- `protected`: accessible inside the class and subclasses that `extend` it; rejected at compile time from outside.
+- `private`: accessible only inside the declaring class.
+
+### Inheritance (`extends`)
+
+Subclasses inherit `public` and `protected` properties and methods, can override base methods, and can be assigned to variables of their base class type:
+
+```o
+class Animal {
+    protected string name = "Unknown";
+    private integer secretId = 1;
+
+    public function constructor(string name) {
+        this.name = name;
+    }
+
+    protected method string tag() : string {
+        return `[Animal:@{this.name}]`;
+    }
+
+    public method string speak() : string {
+        return `@{this.tag()} ...`;
+    }
+}
+
+class Dog extends Animal {
+    public string breed = "Mixed";
+
+    public function constructor(string name, string breed) {
+        this.name = name;
+        this.breed = breed;
+    }
+
+    public method self rename(string newName) {
+        this.name = newName;
+        return this;
+    }
+
+    public method string speak() : string {
+        return `@{this.tag()} Woof! (@{this.breed})`;
+    }
+}
+
+function main() {
+    Dog d = new Dog("Rex", "Labrador").rename("Buddy");
+    Animal a = d; // Polymorphic assignment
+    print a.speak(); // [Animal:Buddy] Woof! (Labrador)
+}
+```
+
 ## Namespaces & Imports
 
 Files can organize classes and functions under a `namespace` and import them in other files with `use` (instead of `include`):

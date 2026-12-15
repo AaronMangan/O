@@ -174,6 +174,11 @@ function main() {
 - **Nullable types (`type?`)**: Append `?` to any type (`integer?`, `float?`, `string?`, `boolean?`, `Invoice?`) to store `null` and preserve database `NULL`s with `is null`, `is not null`, and `??`. Assigning a nullable type to a non-nullable variable is rejected at compile time.
 - **Built-in `Date` class**: Use `new Date()` for the current time or `new Date("YYYY-MM-DD")` to parse a date string, with `<`, `>`, `<=`, `>=`, `.timestamp()`, and `.toString()`.
 
+## Classes, Access Modifiers & Inheritance
+
+- **Access modifiers**: `public` (default), `protected` (class + subclasses), and `private` (class-only) on fields and methods.
+- **Inheritance (`extends`)**: `class Child extends Parent` supports inherited `public`/`protected` members, method overriding, `method self` chaining (`return this;`), and polymorphic assignment (`Parent p = new Child(...);`). See [LANGUAGE_SPECIFICATION.md](./LANGUAGE_SPECIFICATION.md) for a full example.
+
 ## Math Standard Library (`lib/math.o`)
 
 Import `Lib.Math` (`lib/math.o`) for standard math constants and functions:
