@@ -28,7 +28,9 @@ enum class TokenType {
     KW_FALSE,
     KW_NULL,
     KW_PUBLIC,
+    KW_PROTECTED,
     KW_PRIVATE,
+    KW_EXTENDS,
 
     // Types
     TYPE_INTEGER,
@@ -118,7 +120,9 @@ inline std::string tokenTypeName(TokenType t) {
         case TokenType::KW_FALSE: return "false";
         case TokenType::KW_NULL: return "null";
         case TokenType::KW_PUBLIC: return "public";
+        case TokenType::KW_PROTECTED: return "protected";
         case TokenType::KW_PRIVATE: return "private";
+        case TokenType::KW_EXTENDS: return "extends";
         case TokenType::TYPE_INTEGER: return "integer";
         case TokenType::TYPE_FLOAT: return "float";
         case TokenType::TYPE_STRING: return "string";

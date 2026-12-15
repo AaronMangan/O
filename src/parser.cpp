@@ -198,9 +198,9 @@ Program Parser::parseProgram() {
     return prog;
 }
 
-FunctionDecl Parser::parseFunction(bool isPublic) {
+FunctionDecl Parser::parseFunction(AccessModifier access) {
     FunctionDecl fn;
-    fn.isPublic = isPublic;
+    fn.access = access;
 
     // Support optional return type before function/method name: e.g. `method string getName()` or `method string? find()`
     if (isBuiltinTypeToken(peek().type)) {
@@ -260,20 +260,26 @@ ClassDecl Parser::parseClass() {
     cls.name = nameTok.lexeme;
     cls.line = nameTok.line;
 
+    if (match(TokenType::KW_EXTENDS)) {
+        cls.baseClass = parseQualifiedIdent();
+    }
+
     expect(TokenType::LBRACE, "Expected '{' before class body");
     while (!check(TokenType::RBRACE) && !isAtEnd()) {
-        bool isPublic = true;
+        AccessModifier access = AccessModifier::Public;
         if (match(TokenType::KW_PUBLIC)) {
-            isPublic = true;
+            access = AccessModifier::Public;
+        } else if (match(TokenType::KW_PROTECTED)) {
+            access = AccessModifier::Protected;
         } else if (match(TokenType::KW_PRIVATE)) {
-            isPublic = false;
+            access = AccessModifier::Private;
         }
 
         if (match(TokenType::KW_FUNCTION)) {
-            cls.methods.push_back(parseFunction(isPublic));
+            cls.methods.push_back(parseFunction(access));
         } else if (match(TokenType::KW_SET)) {
             FieldDecl field;
-            field.isPublic = isPublic;
+            field.access = access;
             if (isBuiltinTypeToken(peek().type)) {
                 field.typeName = parseTypeName();
                 const Token& fName = expect(TokenType::IDENT, "Expected field name after type");
@@ -299,7 +305,7 @@ ClassDecl Parser::parseClass() {
             cls.fields.push_back(std::move(field));
         } else if (isTypedVarStart()) {
             FieldDecl field;
-            field.isPublic = isPublic;
+            field.access = access;
             field.typeName = parseTypeName();
             const Token& fName = expect(TokenType::IDENT, "Expected field name after type");
             field.name = fName.lexeme;

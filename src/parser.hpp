@@ -33,7 +33,7 @@ private:
     std::string parseQualifiedIdent();
     std::string parseTypeName();
 
-    FunctionDecl parseFunction(bool isPublic = true);
+    FunctionDecl parseFunction(AccessModifier access = AccessModifier::Public);
     ClassDecl parseClass();
     StmtPtr parseStatement();
     StmtPtr parseVarDecl();

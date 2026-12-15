@@ -941,4 +941,72 @@ if "$OC" "$TMP_DIR/bad_nullable.o" -c config.json -o "$TMP_DIR/bad_nullable" 2>/
 fi
 echo "PASS: nullable to non-nullable rejected at compile time"
 
+# 30. Test class inheritance (extends), protected members, method overriding, and polymorphism
+cat > "$TMP_DIR/inheritance.o" <<'EOF'
+class Animal {
+    protected string name = "Unknown";
+    private integer secretId = 99;
+
+    public function constructor(string name) {
+        this.name = name;
+    }
+
+    protected method string tag() : string {
+        return `[Animal:@{this.name}]`;
+    }
+
+    public method string speak() : string {
+        return `@{this.tag()} ...`;
+    }
+}
+
+class Dog extends Animal {
+    public string breed = "Mixed";
+
+    public function constructor(string name, string breed) {
+        this.name = name;
+        this.breed = breed;
+    }
+
+    public method self rename(string newName) {
+        this.name = newName;
+        return this;
+    }
+
+    public method string speak() : string {
+        return `@{this.tag()} Woof! (@{this.breed})`;
+    }
+}
+
+function main() {
+    Dog d = new Dog("Rex", "Labrador").rename("Buddy");
+    print d.speak();
+
+    // Polymorphic assignment: Dog -> Animal
+    Animal a = d;
+    print a.speak();
+}
+EOF
+
+"$OC" "$TMP_DIR/inheritance.o" -c config.json -o "$TMP_DIR/inheritance"
+out_inh="$("$TMP_DIR/inheritance")"
+expected_inh=$'[Animal:Buddy] Woof! (Labrador)\n[Animal:Buddy] Woof! (Labrador)'
+assert_eq "$expected_inh" "$out_inh" "class inheritance, protected members, and polymorphism"
+
+cat > "$TMP_DIR/bad_protected.o" <<'EOF'
+class Base {
+    protected integer secret = 42;
+}
+
+function main() {
+    Base b = new Base();
+    print b.secret;
+}
+EOF
+if "$OC" "$TMP_DIR/bad_protected.o" -c config.json -o "$TMP_DIR/bad_protected" 2>/dev/null; then
+    echo "FAIL [protected access]: expected compilation failure"
+    exit 1
+fi
+echo "PASS: protected member inaccessible from outside class"
+
 echo "All tests passed!"

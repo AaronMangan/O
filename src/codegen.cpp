@@ -185,6 +185,22 @@ void CodeGenerator::checkAssignable(const std::string& rawExpected, const std::s
         return;
     }
     if (expBase == "object" && (classes_.count(actBase) || classCppNames_.count(actBase) || actBase == "null")) return;
+    // Allow assigning derived class to base class (polymorphism)
+    if (classes_.count(actBase) && classes_.count(expBase)) {
+        std::string cur = actBase;
+        std::unordered_set<std::string> seen;
+        while (!cur.empty() && seen.insert(cur).second) {
+            auto cit = classes_.find(cur);
+            if (cit == classes_.end() || cit->second->baseClass.empty()) break;
+            std::string parent = resolveType(cit->second->baseClass);
+            if (parent == expBase ||
+                (classCppNames_.count(parent) && classCppNames_.count(expBase) &&
+                 classCppNames_.at(parent) == classCppNames_.at(expBase))) {
+                return;
+            }
+            cur = parent;
+        }
+    }
     if (actual == "null" || expected == "null") return;
 
     std::ostringstream err;
@@ -1213,17 +1229,83 @@ void CodeGenerator::emitFunctionDecl(std::ostringstream& out, const FunctionDecl
     out << ");\n";
 }
 
+static const char* accessLabel(AccessModifier a) {
+    switch (a) {
+        case AccessModifier::Public: return "public:\n";
+        case AccessModifier::Protected: return "protected:\n";
+        case AccessModifier::Private: return "private:\n";
+    }
+    return "public:\n";
+}
+
 void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
     std::string key = cls.ns.empty() ? cls.name : (cls.ns + "." + cls.name);
     std::string cppCls = classCppNames_.at(key);
     currentClass_ = key;
     currentClassMethods_.clear();
+
+    std::unordered_map<std::string, std::string> classEnv;
+    // Collect inherited fields & methods from base class chain (root -> parent)
+    std::vector<const ClassDecl*> chain;
+    {
+        std::string cur = cls.baseClass;
+        std::unordered_set<std::string> seen;
+        while (!cur.empty()) {
+            std::string resolvedBase = resolveType(cur);
+            if (!seen.insert(resolvedBase).second) {
+                throw std::runtime_error("Cyclic class inheritance involving '" + resolvedBase + "'");
+            }
+            auto bit = classes_.find(resolvedBase);
+            if (bit == classes_.end()) {
+                throw std::runtime_error("Type error at line " + std::to_string(cls.line) +
+                                         ": unknown base class '" + cur + "'");
+            }
+            chain.push_back(bit->second);
+            cur = bit->second->baseClass;
+        }
+        std::reverse(chain.begin(), chain.end());
+    }
+    std::unordered_set<std::string> ancestorMethods;
+    for (const ClassDecl* ancestor : chain) {
+        for (const auto& f : ancestor->fields) {
+            if (f.access != AccessModifier::Private) {
+                std::string ft = f.typeName.empty()
+                                     ? (f.initializer ? inferExprType(f.initializer.get(), classEnv) : "std::string")
+                                     : mapType(f.typeName);
+                classEnv[f.name] = ft;
+            }
+        }
+        for (const auto& m : ancestor->methods) {
+            if (m.access != AccessModifier::Private &&
+                m.name != ancestor->name && m.name != "constructor") {
+                currentClassMethods_.insert(m.name);
+                ancestorMethods.insert(m.name);
+            }
+        }
+    }
+
     for (const auto& m : cls.methods) {
         currentClassMethods_.insert(m.name);
     }
-    out << "struct " << cppCls << " : public std::enable_shared_from_this<" << cppCls << "> {\n";
 
-    std::unordered_map<std::string, std::string> classEnv;
+    if (cls.baseClass.empty()) {
+        out << "struct " << cppCls << " : public std::enable_shared_from_this<" << cppCls << "> {\n";
+        out << "    virtual ~" << cppCls << "() = default;\n";
+    } else {
+        std::string baseKey = resolveType(cls.baseClass);
+        std::string baseCpp = classCppNames_.at(baseKey);
+        out << "struct " << cppCls << " : public " << baseCpp << " {\n";
+    }
+
+    out << "protected:\n"
+        << "    std::shared_ptr<" << cppCls << "> o_self() {\n";
+    if (cls.baseClass.empty()) {
+        out << "        return this->shared_from_this();\n";
+    } else {
+        out << "        return std::static_pointer_cast<" << cppCls << ">(this->shared_from_this());\n";
+    }
+    out << "    }\n";
+
     for (const auto& f : cls.fields) {
         if (!f.typeName.empty() && f.initializer) {
             checkAssignable(f.typeName, inferOType(f.initializer.get(), classEnv),
@@ -1236,7 +1318,7 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
             ft = inferExprType(f.initializer.get(), classEnv);
         }
         classEnv[f.name] = ft;
-        out << (f.isPublic ? "public:\n" : "private:\n");
+        out << accessLabel(f.access);
         out << "    " << ft << " " << f.name;
         if (f.initializer) {
             std::string initCode = emitExpr(f.initializer.get(), classEnv);
@@ -1262,7 +1344,10 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
         }
     }
     if (ctor) {
-        out << (ctor->isPublic ? "public:\n" : "private:\n");
+        if (!ctor->params.empty()) {
+            out << "public:\n    " << cppCls << "() = default;\n";
+        }
+        out << accessLabel(ctor->access);
         out << "    " << cppCls << "(";
         std::unordered_map<std::string, std::string> ctorEnv = classEnv;
         for (size_t i = 0; i < ctor->params.size(); ++i) {
@@ -1292,14 +1377,14 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
         if (m.returnType == "object" && retType == "void") {
             retType = "std::shared_ptr<" + cppCls + ">";
         }
-        out << (m.isPublic ? "public:\n" : "private:\n");
-        out << "    " << retType << " " << m.name << "(";
+        out << accessLabel(m.access);
+        out << "    virtual " << retType << " " << m.name << "(";
         for (size_t i = 0; i < m.params.size(); ++i) {
             if (i > 0) out << ", ";
             std::string pt = m.params[i].typeName.empty() ? "std::string" : mapType(m.params[i].typeName);
             out << pt << " " << m.params[i].name;
         }
-        out << ") {\n";
+        out << ") " << (ancestorMethods.count(m.name) ? "override " : "") << "{\n";
         currentReturnOType_ = m.returnType;
         for (const auto& s : m.body->statements) {
             emitStmt(out, s.get(), 2, mEnv);
@@ -1309,7 +1394,7 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
     }
 
     out << "public:\n"
-        << "    std::string o_to_json() const {\n"
+        << "    virtual std::string o_to_json() const" << (cls.baseClass.empty() ? "" : " override") << " {\n"
         << "        std::string out = \"{\";\n";
     for (size_t i = 0; i < cls.fields.size(); ++i) {
         if (i > 0) out << "        out += \",\";\n";
@@ -1582,7 +1667,7 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
         return v->name;
     }
     if (dynamic_cast<const ThisExpr*>(expr)) {
-        return "shared_from_this()";
+        return "o_self()";
     }
     if (auto* u = dynamic_cast<const UnaryExpr*>(expr)) {
         if (u->op == TokenType::OP_NOT) {
@@ -1906,8 +1991,22 @@ std::string CodeGenerator::generate(const Program& program) {
     }
     if (!program.functions.empty()) out << "\n";
 
+    // Emit classes in base-before-derived topological order
+    std::vector<const ClassDecl*> sortedClasses;
+    std::unordered_set<const ClassDecl*> emitted;
+    auto visitClass = [&](auto& self, const ClassDecl* c) -> void {
+        if (emitted.count(c)) return;
+        if (!c->baseClass.empty()) {
+            auto bit = classes_.find(resolveType(c->baseClass));
+            if (bit != classes_.end()) self(self, bit->second);
+        }
+        if (emitted.insert(c).second) sortedClasses.push_back(c);
+    };
     for (const auto& cls : program.classes) {
-        emitClass(out, cls);
+        visitClass(visitClass, &cls);
+    }
+    for (const ClassDecl* cls : sortedClasses) {
+        emitClass(out, *cls);
     }
     for (const auto& fn : program.functions) {
         emitFunction(out, fn);

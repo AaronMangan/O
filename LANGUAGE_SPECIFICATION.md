@@ -83,6 +83,8 @@ if (name == 'Jasper') {
 
 Classes have:
     - Properties: of the same types as variables, defined as those types (see basic.o)
+    - Access modifiers: `public`, `protected`, and `private` for properties and methods
+    - Inheritance: `class Child extends Parent` with virtual method overriding and polymorphic assignment
     - Are assigned with the . operator (which may then be aliases to -> for example)
 
 ## Namespaces & Imports

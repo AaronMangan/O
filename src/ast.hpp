@@ -176,6 +176,12 @@ struct ForEachStmt : Stmt {
 
 // Declarations
 
+enum class AccessModifier {
+    Public,
+    Protected,
+    Private
+};
+
 struct Param {
     std::string typeName;
     std::string name;
@@ -187,7 +193,7 @@ struct FunctionDecl {
     std::vector<Param> params;
     std::string returnType; // empty if inferred
     std::unique_ptr<BlockStmt> body;
-    bool isPublic = true;
+    AccessModifier access = AccessModifier::Public;
     int line = 1;
 };
 
@@ -195,13 +201,14 @@ struct FieldDecl {
     std::string typeName;
     std::string name;
     ExprPtr initializer;
-    bool isPublic = true;
+    AccessModifier access = AccessModifier::Public;
     int line = 1;
 };
 
 struct ClassDecl {
     std::string name;
     std::string ns;
+    std::string baseClass;
     std::vector<FieldDecl> fields;
     std::vector<FunctionDecl> methods;
     int line = 1;

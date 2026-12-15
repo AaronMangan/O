@@ -115,7 +115,7 @@
         },
         {
           "name": "keyword.declaration.o",
-          "match": "\\b(set|let|define|def|function|func|procedure|method|class|public|private|new)\\b"
+          "match": "\\b(set|let|define|def|function|func|procedure|method|class|extends|public|protected|private|new)\\b"
         },
         {
           "name": "variable.language.this.o",

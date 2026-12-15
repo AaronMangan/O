@@ -89,7 +89,9 @@ LanguageConfig LanguageConfig::defaults() {
     cfg.registerAlias("false", TokenType::KW_FALSE);
     cfg.registerAlias("null", TokenType::KW_NULL);
     cfg.registerAlias("public", TokenType::KW_PUBLIC);
+    cfg.registerAlias("protected", TokenType::KW_PROTECTED);
     cfg.registerAlias("private", TokenType::KW_PRIVATE);
+    cfg.registerAlias("extends", TokenType::KW_EXTENDS);
 
     // Base types
     cfg.registerAlias("integer", TokenType::TYPE_INTEGER);
@@ -154,7 +156,9 @@ void LanguageConfig::loadFromJsonString(const std::string& jsonStr) {
         {"false", TokenType::KW_FALSE},
         {"null", TokenType::KW_NULL},
         {"public", TokenType::KW_PUBLIC},
+        {"protected", TokenType::KW_PROTECTED},
         {"private", TokenType::KW_PRIVATE},
+        {"extends", TokenType::KW_EXTENDS},
         {"integer", TokenType::TYPE_INTEGER},
         {"float", TokenType::TYPE_FLOAT},
         {"string", TokenType::TYPE_STRING},
