@@ -1,0 +1,73 @@
+/*
+ * O HTTP library. The server listens on localhost and handles one request at a time.
+ */
+namespace Lib.Http;
+
+class HttpResponse {
+    public integer status = 0;
+    public string body = "";
+    public string error = "";
+
+    function constructor(array result) {
+        this.status = integer(result[0]);
+        this.body = string(result[1]);
+        this.error = string(result[2]);
+    }
+}
+
+class HttpRequest {
+    private integer handle = -1;
+    public string verb = "";
+    public string target = "";
+    public string body = "";
+
+    function constructor(array result) {
+        this.handle = integer(result[0]);
+        this.verb = string(result[1]);
+        this.target = string(result[2]);
+        this.body = string(result[3]);
+    }
+
+    method void respond(integer status, string contentType, string body) {
+        o_http_respond(this.handle, status, contentType, body, this.verb == "HEAD");
+        this.handle = -1;
+    }
+
+    method void close() {
+        o_http_close(this.handle);
+        this.handle = -1;
+    }
+}
+
+class HttpServer {
+    private integer handle = -1;
+
+    function constructor(integer port) {
+        this.handle = o_http_listen(port);
+    }
+
+    method integer port() {
+        return o_http_port(this.handle);
+    }
+
+    method HttpRequest accept() {
+        return new HttpRequest(o_http_accept(this.handle));
+    }
+
+    method void close() {
+        o_http_close(this.handle);
+        this.handle = -1;
+    }
+}
+
+function httpRequest(string verb, string url, string contentType, string body) : HttpResponse {
+    return new HttpResponse(o_http_request(verb, url, contentType, body));
+}
+
+function httpGet(string url) : HttpResponse {
+    return httpRequest("GET", url, "", "");
+}
+
+function httpPost(string url, string contentType, string body) : HttpResponse {
+    return httpRequest("POST", url, contentType, body);
+}

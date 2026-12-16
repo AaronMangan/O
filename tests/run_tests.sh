@@ -1009,4 +1009,5 @@ if "$OC" "$TMP_DIR/bad_protected.o" -c config.json -o "$TMP_DIR/bad_protected" 2
 fi
 echo "PASS: protected member inaccessible from outside class"
 
+bash ./tests/run_http_tests.sh
 echo "All tests passed!"

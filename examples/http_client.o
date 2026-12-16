@@ -1,0 +1,11 @@
+use Lib.Http;
+
+function main() {
+    HttpResponse response = httpGet("http://127.0.0.1:8080/hello");
+    if (response.error != "") {
+        print `HTTP error: @{response.error}`;
+    } else {
+        print `Status: @{response.status}`;
+        print response.body;
+    }
+}

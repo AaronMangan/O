@@ -6,6 +6,8 @@
 
 - A C++17 compiler (`clang++` or `g++`)
 - `make`
+- For programs importing `Lib.Http`: libcurl headers and library, and POSIX sockets
+- For the end-to-end tests: the `curl` command
 
 ## Building the Compiler
 
@@ -188,6 +190,68 @@ Import `Lib.Math` (`lib/math.o`) for standard math constants and functions:
 - Rounding: `floor(x)`, `ceil(x)`, `round(x)`
 - Powers & trig: `sqrt(x)`, `pow(base, exp)`, `sin(x)`, `cos(x)`, `tan(x)`, `log(x)`, `exp(x)`
 - Integer helpers: `factorial(n)`, `isEven(n)`, `isOdd(n)`, `gcd(a, b)`, `lcm(a, b)`
+
+## HTTP Standard Library (`lib/http.o`)
+
+Import `Lib.Http` for HTTP/HTTPS client requests and a small localhost HTTP server.
+Programs using this library require libcurl development headers and `-lcurl`;
+`oc` adds the link flag automatically. When compiling `--emit-cpp` output
+yourself, link it with `-lcurl`.
+
+```o
+use Lib.Http;
+
+function main() {
+    HttpResponse response = httpGet("https://example.com/");
+    if (response.error != "") {
+        print response.error;
+    } else {
+        print response.status;
+        print response.body;
+    }
+}
+```
+
+`httpPost(url, contentType, body)` sends a POST; `httpRequest(verb, url,
+contentType, body)` accepts another HTTP method. A completed HTTP response,
+including a 4xx or 5xx response, has an empty `error`. A transport failure has
+status `0` and a nonempty `error`. HTTPS uses libcurl's certificate
+verification. Redirects are not followed. Connection and total timeouts are
+5 and 30 seconds; response bodies are limited to 10 MiB. Custom request and
+response headers are not currently exposed.
+
+The server provides explicit request handling:
+
+```o
+use Lib.Http;
+
+function main() {
+    HttpServer server = new HttpServer(8080);
+    HttpRequest request = server.accept();
+    if (request.verb == "GET" && request.target == "/hello") {
+        request.respond(200, "text/plain", "Hello from O!");
+    } else {
+        request.respond(404, "text/plain", "Not found");
+    }
+    server.close();
+}
+```
+
+Run [examples/http_server.o](./examples/http_server.o) and then
+[examples/http_client.o](./examples/http_client.o) in another terminal. The
+example server handles one request and exits; applications can call `accept()`
+in a loop. A port of `0` selects an available port, obtainable via `server.port()`.
+`target` includes any query string. Respond to each accepted request once, or
+call `request.close()` to close it without a response. Close the server when
+finished. Socket and invalid-argument failures raise runtime errors.
+
+The server is an **experimental, localhost-only** HTTP/1.0 and HTTP/1.1 subset
+for development, not a production or internet-facing server. It handles one
+connection at a time, closes it after each response, limits headers to 16 KiB
+and bodies to 10 MiB, and uses a five-second socket I/O timeout. It supports
+`Content-Length` bodies, but rejects chunked transfer encoding and `Expect`.
+TLS, routing, request headers, streaming, and concurrent handling are not
+implemented.
 
 ## File Handling Standard Library (`lib/file.o`)
 

@@ -1,0 +1,14 @@
+use Lib.Http;
+
+function main() {
+    HttpServer server = new HttpServer(8080);
+    print `Listening on 127.0.0.1:@{server.port()}`;
+
+    HttpRequest request = server.accept();
+    if (request.verb == "GET" && request.target == "/hello") {
+        request.respond(200, "text/plain", "Hello from O!");
+    } else {
+        request.respond(404, "text/plain", "Not found");
+    }
+    server.close();
+}

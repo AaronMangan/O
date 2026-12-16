@@ -9,7 +9,7 @@ TARGET = bin/oc
 
 all: $(TARGET)
 
-$(TARGET): $(SRCS)
+$(TARGET): $(SRCS) $(wildcard src/*.hpp)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $(SRCS) -o $(TARGET)
 

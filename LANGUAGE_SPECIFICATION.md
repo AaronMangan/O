@@ -183,3 +183,9 @@ Two types of lops should be support:
         // fruit is accessible to interact with.
     }
 ```
+
+## HTTP Library
+
+`use Lib.Http;` imports HTTP/HTTPS client functions and an experimental,
+localhost-only HTTP server. See the [README](./README.md#http-standard-library-libhttpo)
+for the API, dependencies, and server limitations.

@@ -258,6 +258,10 @@ int main(int argc, char** argv) {
         o::Program program;
         std::unordered_set<std::string> visitedFiles;
         loadProgramWithIncludes(fs::path(inputPath), projectRoot, config, visitedFiles, program);
+        bool withHttp = std::any_of(program.classes.begin(), program.classes.end(),
+                                    [](const o::ClassDecl& cls) {
+                                        return cls.ns == "Lib.Http" && cls.name == "HttpServer";
+                                    });
 
         o::CodeGenerator codegen;
         std::string cppCode = codegen.generate(program);
@@ -292,6 +296,9 @@ int main(int argc, char** argv) {
         }
 
         std::string extraFlags;
+        if (withHttp) {
+            extraFlags += " -lcurl";
+        }
         if (cppCode.find("o_db_connect") != std::string::npos) {
             extraFlags += " -DO_HAS_SQLITE -lsqlite3";
             if (fs::exists("/opt/homebrew/opt/mysql-client/include/mysql/mysql.h")) {

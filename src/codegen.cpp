@@ -1,4 +1,5 @@
 #include "codegen.hpp"
+#include "http_runtime.hpp"
 
 #include <sstream>
 #include <stdexcept>
@@ -250,7 +251,8 @@ std::string CodeGenerator::inferExprType(
                 fnVar->name == "o_db_last_insert_id" ||
                 fnVar->name == "o_math_floor" || fnVar->name == "o_math_ceil" ||
                 fnVar->name == "o_math_round" || fnVar->name == "o_math_mod" ||
-                fnVar->name == "o_file_size") {
+                fnVar->name == "o_file_size" || fnVar->name == "o_http_listen" ||
+                fnVar->name == "o_http_port") {
                 return "long long";
             }
             if (fnVar->name == "o_file_write" || fnVar->name == "o_file_append" ||
@@ -259,6 +261,8 @@ std::string CodeGenerator::inferExprType(
                 return "bool";
             }
             if (fnVar->name == "o_file_read_lines") return "OArrayPtr";
+            if (fnVar->name == "o_http_accept" || fnVar->name == "o_http_request") return "OArrayPtr";
+            if (fnVar->name == "o_http_close" || fnVar->name == "o_http_respond") return "void";
             if (fnVar->name == "o_file_read") return "std::string";
             if (fnVar->name == "o_math_sqrt" || fnVar->name == "o_math_pow" ||
                 fnVar->name == "o_math_sin" || fnVar->name == "o_math_cos" ||
@@ -358,8 +362,10 @@ std::string CodeGenerator::inferBlockReturnType(
     return "void";
 }
 
-void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
-    out << "#include <chrono>\n"
+void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool withHttp) const {
+    out << "#include <algorithm>\n"
+        << "#include <cctype>\n"
+        << "#include <chrono>\n"
         << "#include <cmath>\n"
         << "#include <cstdio>\n"
         << "#include <ctime>\n"
@@ -378,6 +384,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
         << "#include <variant>\n"
         << "#include <vector>\n\n";
 
+    if (withHttp) out << HTTP_HEADERS;
     if (withDb) {
         out << "#ifdef O_HAS_SQLITE\n"
             << "#include <sqlite3.h>\n"
@@ -1187,6 +1194,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb) const {
             << "}\n\n";
     }
 
+    if (withHttp) out << HTTP_RUNTIME;
     out << "} // namespace\n\n";
 }
 
@@ -1784,7 +1792,8 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
         if (auto* fnVar = dynamic_cast<const VarExpr*>(c->callee.get())) {
             if (fnVar->name.rfind("o_db_", 0) == 0 ||
                 fnVar->name.rfind("o_math_", 0) == 0 ||
-                fnVar->name.rfind("o_file_", 0) == 0) {
+                fnVar->name.rfind("o_file_", 0) == 0 ||
+                fnVar->name.rfind("o_http_", 0) == 0) {
                 ss << fnVar->name;
             } else if (!currentClass_.empty() && currentClassMethods_.count(fnVar->name)) {
                 ss << fnVar->name;
@@ -1983,7 +1992,8 @@ std::string CodeGenerator::generate(const Program& program) {
 
     std::ostringstream out;
     bool withDb = classes_.count("Database") > 0;
-    emitPreamble(out, withDb);
+    bool withHttp = classes_.count("Lib.Http.HttpServer") > 0;
+    emitPreamble(out, withDb, withHttp);
     emitClassForwardDecls(out, program);
 
     for (const auto& fn : program.functions) {
