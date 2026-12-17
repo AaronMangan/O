@@ -194,4 +194,6 @@ for the API, dependencies, and server limitations.
 
 `use Lib.Json;` imports `parseJson`, which parses a string into a dynamic value.
 Access object keys and array elements with brackets, such as `data["name"]`.
+`jsonToArray` returns an array from a JSON object or array, converting up to 52
+container levels and preserving deeper containers as JSON strings.
 See the [README](./README.md#json-standard-library-libjsono) for details.

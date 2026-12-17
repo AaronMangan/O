@@ -4,7 +4,8 @@
 static constexpr const char* JSON_RUNTIME = R"OJSON(
 class OJsonParser {
 public:
-    explicit OJsonParser(const std::string& input) : input_(input) {}
+    explicit OJsonParser(const std::string& input, size_t arrayDepth = 0)
+        : input_(input), arrayDepth_(arrayDepth) {}
 
     OVal parse() {
         OValue value = parseValue(0);
@@ -15,6 +16,7 @@ public:
 
 private:
     const std::string& input_;
+    size_t arrayDepth_;
     size_t pos_ = 0;
 
     [[noreturn]] void fail(const std::string& message) const {
@@ -159,10 +161,55 @@ private:
         }
     }
 
+    void skipContainer() {
+        struct Frame {
+            bool object;
+            bool first = true;
+            std::unordered_set<std::string> keys;
+        };
+        std::vector<Frame> stack;
+        auto open = [&]() {
+            bool object = input_[pos_++] == '{';
+            stack.push_back(Frame{object, true, {}});
+        };
+        open();
+        while (!stack.empty()) {
+            whitespace();
+            Frame& frame = stack.back();
+            char close = frame.object ? '}' : ']';
+            if (frame.first) {
+                if (take(close)) { stack.pop_back(); continue; }
+                frame.first = false;
+            } else {
+                if (take(close)) { stack.pop_back(); continue; }
+                expect(',');
+                whitespace();
+            }
+            if (frame.object) {
+                std::string key = string();
+                if (!frame.keys.insert(key).second) fail("duplicate object key");
+                whitespace();
+                expect(':');
+                whitespace();
+            }
+            if (pos_ == input_.size()) fail("expected value");
+            if (input_[pos_] == '[' || input_[pos_] == '{') {
+                open();
+            } else {
+                parseValue(0);
+            }
+        }
+    }
+
     OValue parseValue(size_t depth) {
         whitespace();
         if (pos_ == input_.size()) fail("expected value");
         char c = input_[pos_];
+        if ((c == '[' || c == '{') && arrayDepth_ && depth >= arrayDepth_) {
+            size_t start = pos_;
+            skipContainer();
+            return input_.substr(start, pos_ - start);
+        }
         if ((c == '[' || c == '{') && depth >= 128) fail("nesting limit exceeded");
         if (c == '"') return string();
         if (c == '-' || digit(c)) return number();
@@ -203,5 +250,11 @@ private:
 
 inline OVal o_json_parse(const std::string& input) {
     return OJsonParser(input).parse();
+}
+
+inline OArrayPtr o_json_to_array(const std::string& input) {
+    OVal value = OJsonParser(input, 52).parse();
+    if (auto* array = std::get_if<OArrayPtr>(&value.v)) return *array;
+    throw std::runtime_error("JSON to array requires a top-level object or array");
 }
 )OJSON";

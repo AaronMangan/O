@@ -283,6 +283,23 @@ the range of O's signed 64-bit integers or finite floating-point values raise
 runtime errors. JSON serialization and dot access to parsed keys are not yet
 supported.
 
+`jsonToArray(source)` returns a typed `array` for a JSON object or array:
+
+```o
+array data = jsonToArray('{"results":[{"name":"pikachu"}]}');
+array results = data["results"];
+foreach (results as item) {
+    print string(item["name"]);
+}
+```
+
+The root container counts as level 1. Objects and arrays through level 52 are
+converted; each container at level 53 is retained, including all its contents,
+as its original JSON string. Primitive values inside level 52 remain typed.
+The entire input is validated, including retained JSON. A scalar root or
+invalid JSON raises a runtime error. Unlike `jsonToArray`, `parseJson` rejects
+nesting beyond 128 levels.
+
 ## File Handling Standard Library (`lib/file.o`)
 
 Import `Lib.File` (`lib/file.o`) to read, write, append, and manage files:

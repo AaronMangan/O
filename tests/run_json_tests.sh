@@ -41,8 +41,57 @@ function main(string source) {
 }
 EOF
 
+cat > "$tmp_dir/json_array.o" <<'EOF'
+use Lib.Json;
+
+function main(string source) {
+    array root = jsonToArray(source);
+    integer i = 0;
+    while (i < 51) {
+        root = root[0];
+        i++;
+    }
+    print root[0];
+}
+EOF
+
+cat > "$tmp_dir/json_array_values.o" <<'EOF'
+use Lib.Json;
+
+function main() {
+    array data = jsonToArray('{"results":[{"name":"pikachu"},{"name":"bulbasaur"}],"id":25}');
+    array results = data["results"];
+    foreach (results as item) {
+        print string(item["name"]);
+    }
+    print integer(data["id"]);
+    array numbers = Lib.Json.jsonToArray("[1,2]");
+    print numbers.length();
+    print integer(numbers[1]);
+    print jsonToArray("[]").length();
+    print jsonToArray("{}").length();
+    set parsed = parseJson('{"results":[{"name":"charmander"}]}');
+    array parsedResults = parsed["results"];
+    print string(parsedResults[0]["name"]);
+}
+EOF
+
+cat > "$tmp_dir/json_array_invalid.o" <<'EOF'
+use Lib.Json;
+
+function main(string source) {
+    array result = jsonToArray(source);
+    print result.length();
+}
+EOF
+
 ./bin/oc "$tmp_dir/json_test.o" -c config.json -o "$tmp_dir/json_test"
 ./bin/oc "$tmp_dir/invalid_json.o" -c config.json -o "$tmp_dir/invalid_json"
+./bin/oc "$tmp_dir/json_array.o" -c config.json -o "$tmp_dir/json_array"
+./bin/oc "$tmp_dir/json_array_values.o" -c config.json -o "$tmp_dir/json_array_values"
+./bin/oc "$tmp_dir/json_array_invalid.o" -c config.json -o "$tmp_dir/json_array_invalid"
+./bin/oc "$tmp_dir/json_array_values.o" -c config.json --emit-cpp -o "$tmp_dir/json_array_values.cpp"
+"${CXX:-c++}" -std=c++17 "$tmp_dir/json_array_values.cpp" -o "$tmp_dir/emitted_array"
 ./bin/oc "$tmp_dir/json_test.o" -c config.json --emit-cpp -o "$tmp_dir/json_test.cpp"
 "${CXX:-c++}" -std=c++17 "$tmp_dir/json_test.cpp" -o "$tmp_dir/emitted_json"
 actual="$("$tmp_dir/json_test")"
@@ -53,6 +102,83 @@ if [ "$actual" != "$expected" ]; then
 fi
 if [ "$("$tmp_dir/emitted_json")" != "$expected" ]; then
     echo "FAIL: emitted JSON C++ output differs"
+    exit 1
+fi
+actual="$("$tmp_dir/json_array_values")"
+if [ "$actual" != $'pikachu\nbulbasaur\n25\n2\n2\n0\n0\ncharmander' ]; then
+    printf 'FAIL: JSON to array values: %s\n' "$actual"
+    exit 1
+fi
+if [ "$("$tmp_dir/emitted_array")" != "$actual" ]; then
+    echo "FAIL: emitted JSON-to-array C++ output differs"
+    exit 1
+fi
+
+nested="7"
+for ((i = 0; i < 52; i++)); do
+    nested="[$nested]"
+done
+if [ "$("$tmp_dir/json_array" "$nested")" != "7" ]; then
+    echo "FAIL: level 52 value was not converted"
+    exit 1
+fi
+deep='{ "key" : [1, {"escaped":"a\\\"b"}] }'
+nested="$deep"
+for ((i = 0; i < 52; i++)); do
+    nested="[$nested]"
+done
+if [ "$("$tmp_dir/json_array" "$nested")" != "$deep" ]; then
+    echo "FAIL: level 53 container was not preserved as original JSON"
+    exit 1
+fi
+deep='[1, {"key":"value"}]'
+nested="$deep"
+for ((i = 0; i < 52; i++)); do
+    nested="[$nested]"
+done
+if [ "$("$tmp_dir/json_array" "$nested")" != "$deep" ]; then
+    echo "FAIL: level 53 array was not preserved as original JSON"
+    exit 1
+fi
+deep="0"
+for ((i = 0; i < 150; i++)); do
+    deep="[$deep]"
+done
+nested="$deep"
+for ((i = 0; i < 52; i++)); do
+    nested="[$nested]"
+done
+if [ "$("$tmp_dir/json_array" "$nested")" != "$deep" ]; then
+    echo "FAIL: deeply nested JSON string was not preserved"
+    exit 1
+fi
+for invalid in 'null' '42' '"value"' 'true' '[1,]' '{"x":1,"x":2}'; do
+    if "$tmp_dir/json_array_invalid" "$invalid" >"$tmp_dir/invalid.out" 2>&1; then
+        printf 'FAIL: invalid JSON-to-array input accepted: %s\n' "$invalid"
+        exit 1
+    fi
+    if ! grep -Eq 'Invalid JSON|top-level object or array' "$tmp_dir/invalid.out"; then
+        printf 'FAIL: missing JSON-to-array error: %s\n' "$invalid"
+        cat "$tmp_dir/invalid.out"
+        exit 1
+    fi
+done
+deep='{"x":1,"x":2}'
+for ((i = 0; i < 52; i++)); do
+    deep="[$deep]"
+done
+if "$tmp_dir/json_array_invalid" "$deep" >"$tmp_dir/invalid.out" 2>&1 ||
+    ! grep -q 'duplicate object key' "$tmp_dir/invalid.out"; then
+    echo "FAIL: malformed JSON beyond level 52 was not rejected"
+    exit 1
+fi
+deep='[1,]'
+for ((i = 0; i < 52; i++)); do
+    deep="[$deep]"
+done
+if "$tmp_dir/json_array_invalid" "$deep" >"$tmp_dir/invalid.out" 2>&1 ||
+    ! grep -q 'Invalid JSON' "$tmp_dir/invalid.out"; then
+    echo "FAIL: malformed array beyond level 52 was not rejected"
     exit 1
 fi
 

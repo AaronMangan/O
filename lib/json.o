@@ -3,3 +3,7 @@ namespace Lib.Json;
 function parseJson(string source) {
     return o_json_parse(source);
 }
+
+function jsonToArray(string source) : array {
+    return o_json_to_array(source);
+}

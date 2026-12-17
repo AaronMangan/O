@@ -383,6 +383,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "#include <thread>\n"
         << "#include <type_traits>\n"
         << "#include <unordered_map>\n"
+        << "#include <unordered_set>\n"
         << "#include <variant>\n"
         << "#include <vector>\n\n";
 
