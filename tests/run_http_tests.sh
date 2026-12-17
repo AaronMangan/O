@@ -40,12 +40,27 @@ function main(string portFile) {
     fourth.respond(404, "text/plain", "Missing");
     HttpRequest fifth = server.accept();
     fifth.respond(204, "text/plain", "");
+    HttpRequest sixth = server.accept();
+    sixth.respond(200, "application/json", '{"name":"pikachu","id":25}');
     server.close();
 }
 EOF
 
 cat > "$tmp_dir/client.o" <<'EOF'
 use Lib.Http;
+use Lib.Json;
+
+class Pokemon {
+    public string url = "";
+    public string name = "";
+    public integer id = 0;
+    function constructor(string url) {
+        this.url = url;
+    }
+    function fetchPokemonData() : HttpResponse {
+        return httpGet(this.url);
+    }
+}
 
 function main(string base) {
     HttpResponse first = httpGet(base + "/hello?name=O");
@@ -68,6 +83,13 @@ function main(string base) {
     print noContent.status;
     print noContent.body == "";
     print noContent.error == "";
+    Pokemon pokemon = new Pokemon(base + "/pokemon/25");
+    HttpResponse jsonResponse = pokemon.fetchPokemonData();
+    set data = parseJson(jsonResponse.body);
+    pokemon.name = string(data["name"]);
+    pokemon.id = integer(data["id"]);
+    print pokemon.name;
+    print pokemon.id;
 }
 EOF
 
@@ -137,7 +159,7 @@ if [ "$status" != "413" ]; then
 fi
 
 actual="$(NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 "$tmp_dir/client" "$url")"
-expected=$'200\nHello\ntrue\n201\nhello post\ntrue\n200\ntrue\ntrue\n404\nMissing\ntrue\n204\ntrue\ntrue'
+expected=$'200\nHello\ntrue\n201\nhello post\ntrue\n200\ntrue\ntrue\n404\nMissing\ntrue\n204\ntrue\ntrue\npikachu\n25'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL: HTTP exchange\nExpected: %s\nActual: %s\n' "$expected" "$actual"
     exit 1

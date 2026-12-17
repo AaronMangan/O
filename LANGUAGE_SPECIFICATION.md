@@ -189,3 +189,9 @@ Two types of lops should be support:
 `use Lib.Http;` imports HTTP/HTTPS client functions and an experimental,
 localhost-only HTTP server. See the [README](./README.md#http-standard-library-libhttpo)
 for the API, dependencies, and server limitations.
+
+## JSON Library
+
+`use Lib.Json;` imports `parseJson`, which parses a string into a dynamic value.
+Access object keys and array elements with brackets, such as `data["name"]`.
+See the [README](./README.md#json-standard-library-libjsono) for details.

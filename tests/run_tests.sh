@@ -860,6 +860,81 @@ out_ns="$("$TMP_DIR/ns_main")"
 expected_ns=$'5\n16\nHello from Alpha\nHello from Beta\nGear\nBolt'
 assert_eq "$expected_ns" "$out_ns" "namespaces and use imports"
 
+mkdir -p "$TMP_DIR/mixed/areas"
+cp config.json "$TMP_DIR/config.json"
+cat > "$TMP_DIR/mixed/areas/Widget.o" <<'EOF'
+namespace Mixed.Areas;
+
+class Widget {
+    public string name;
+    function constructor(string name) {
+        this.name = name;
+    }
+}
+EOF
+cat > "$TMP_DIR/mixed/widget.o" <<'EOF'
+use Mixed.Areas.Widget;
+
+function main() {
+    Widget item = new Widget("resolved");
+    print item.name;
+}
+EOF
+"$OC" "$TMP_DIR/mixed/widget.o" -c "$TMP_DIR/config.json" -o "$TMP_DIR/mixed_widget"
+assert_eq "resolved" "$("$TMP_DIR/mixed_widget")" "qualified import before same-name source"
+
+cp "$TMP_DIR/mixed/widget.o" "$TMP_DIR/mixed/start.o"
+"$OC" "$TMP_DIR/mixed/start.o" -c "$TMP_DIR/config.json" -o "$TMP_DIR/mixed_start"
+assert_eq "resolved" "$("$TMP_DIR/mixed_start")" "qualified import before local basename"
+
+cat > "$TMP_DIR/Types.o" <<'EOF'
+namespace Fallback;
+class Gadget {
+    public string name = "fallback";
+}
+EOF
+cat > "$TMP_DIR/fallback_main.o" <<'EOF'
+use Missing.Types;
+function main() {
+    Gadget item = new Gadget();
+    print item.name;
+}
+EOF
+"$OC" "$TMP_DIR/fallback_main.o" -c "$TMP_DIR/config.json" -o "$TMP_DIR/fallback_main"
+assert_eq "fallback" "$("$TMP_DIR/fallback_main")" "basename import fallback"
+
+cat > "$TMP_DIR/lonely.o" <<'EOF'
+use Missing.Lonely;
+function main() {}
+EOF
+if "$OC" "$TMP_DIR/lonely.o" -c "$TMP_DIR/config.json" -o "$TMP_DIR/lonely" \
+    >"$TMP_DIR/lonely.out" 2>&1; then
+    echo "FAIL [self import fallback]: expected unresolved import error"
+    exit 1
+fi
+if ! grep -q "Could not resolve 'use Missing/Lonely'" "$TMP_DIR/lonely.out"; then
+    echo "FAIL [self import fallback]: expected unresolved import diagnostic"
+    cat "$TMP_DIR/lonely.out"
+    exit 1
+fi
+echo "PASS: self import fallback rejected"
+
+cat > "$TMP_DIR/lonely.o" <<'EOF'
+use Lonely;
+function main() {}
+EOF
+if "$OC" "$TMP_DIR/lonely.o" -c "$TMP_DIR/config.json" -o "$TMP_DIR/lonely" \
+    >"$TMP_DIR/lonely.out" 2>&1; then
+    echo "FAIL [direct self import]: expected unresolved import error"
+    exit 1
+fi
+if ! grep -q "Could not resolve 'use Lonely'" "$TMP_DIR/lonely.out"; then
+    echo "FAIL [direct self import]: expected unresolved import diagnostic"
+    cat "$TMP_DIR/lonely.out"
+    exit 1
+fi
+echo "PASS: direct self import rejected"
+
 # 28. Test built-in Date class (new Date(), new Date("YYYY-MM-DD"), comparisons)
 cat > "$TMP_DIR/date_test.o" <<'EOF'
 function main() {
@@ -1010,4 +1085,5 @@ fi
 echo "PASS: protected member inaccessible from outside class"
 
 bash ./tests/run_http_tests.sh
+bash ./tests/run_json_tests.sh
 echo "All tests passed!"

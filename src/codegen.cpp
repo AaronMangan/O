@@ -1,5 +1,6 @@
 #include "codegen.hpp"
 #include "http_runtime.hpp"
+#include "json_runtime.hpp"
 
 #include <sstream>
 #include <stdexcept>
@@ -263,6 +264,7 @@ std::string CodeGenerator::inferExprType(
             if (fnVar->name == "o_file_read_lines") return "OArrayPtr";
             if (fnVar->name == "o_http_accept" || fnVar->name == "o_http_request") return "OArrayPtr";
             if (fnVar->name == "o_http_close" || fnVar->name == "o_http_respond") return "void";
+            if (fnVar->name == "o_json_parse") return "OVal";
             if (fnVar->name == "o_file_read") return "std::string";
             if (fnVar->name == "o_math_sqrt" || fnVar->name == "o_math_pow" ||
                 fnVar->name == "o_math_sin" || fnVar->name == "o_math_cos" ||
@@ -362,7 +364,7 @@ std::string CodeGenerator::inferBlockReturnType(
     return "void";
 }
 
-void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool withHttp) const {
+void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool withHttp, bool withJson) const {
     out << "#include <algorithm>\n"
         << "#include <cctype>\n"
         << "#include <chrono>\n"
@@ -1195,6 +1197,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
     }
 
     if (withHttp) out << HTTP_RUNTIME;
+    if (withJson) out << JSON_RUNTIME;
     out << "} // namespace\n\n";
 }
 
@@ -1793,7 +1796,8 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
             if (fnVar->name.rfind("o_db_", 0) == 0 ||
                 fnVar->name.rfind("o_math_", 0) == 0 ||
                 fnVar->name.rfind("o_file_", 0) == 0 ||
-                fnVar->name.rfind("o_http_", 0) == 0) {
+                fnVar->name.rfind("o_http_", 0) == 0 ||
+                fnVar->name.rfind("o_json_", 0) == 0) {
                 ss << fnVar->name;
             } else if (!currentClass_.empty() && currentClassMethods_.count(fnVar->name)) {
                 ss << fnVar->name;
@@ -1993,7 +1997,8 @@ std::string CodeGenerator::generate(const Program& program) {
     std::ostringstream out;
     bool withDb = classes_.count("Database") > 0;
     bool withHttp = classes_.count("Lib.Http.HttpServer") > 0;
-    emitPreamble(out, withDb, withHttp);
+    bool withJson = fnCppNames_.count("Lib.Json.parseJson") > 0;
+    emitPreamble(out, withDb, withHttp, withJson);
     emitClassForwardDecls(out, program);
 
     for (const auto& fn : program.functions) {

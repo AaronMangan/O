@@ -26,72 +26,94 @@ std::string toLowerStr(const std::string& s) {
     return out;
 }
 
+fs::path findCaseInsensitivePath(const fs::path& root, const fs::path& relative) {
+    fs::path current = root;
+    for (const auto& component : relative) {
+        fs::path exact = current / component;
+        if (fs::exists(exact)) {
+            current = exact;
+            continue;
+        }
+        if (!fs::is_directory(current)) return {};
+
+        fs::path match;
+        std::string wanted = toLowerStr(component.string());
+        for (const auto& entry : fs::directory_iterator(current)) {
+            if (toLowerStr(entry.path().filename().string()) != wanted) continue;
+            if (!match.empty()) {
+                throw std::runtime_error("Ambiguous case-insensitive import component '" +
+                                         component.string() + "' in " + current.string());
+            }
+            match = entry.path();
+        }
+        if (match.empty()) return {};
+        current = match;
+    }
+    return current;
+}
+
 std::vector<fs::path> resolveUseTargets(const o::UseDecl& useDecl,
                                         const fs::path& baseDir,
-                                        const fs::path& projectRoot) {
+                                        const fs::path& projectRoot,
+                                        const fs::path& sourcePath) {
     std::vector<fs::path> roots;
     if (!baseDir.empty()) roots.push_back(baseDir);
     if (!projectRoot.empty()) roots.push_back(projectRoot);
     roots.push_back(fs::current_path());
 
+    auto isOtherFile = [&sourcePath](const fs::path& candidate) {
+        if (candidate.empty() || !fs::is_regular_file(candidate)) return false;
+        std::error_code ec;
+        bool isSource = fs::equivalent(candidate, sourcePath, ec);
+        if (ec) throw std::runtime_error("Could not compare import path: " + ec.message());
+        return !isSource;
+    };
+
     std::string exactRel;
-    std::string lowerRel;
     for (size_t i = 0; i < useDecl.pathSegments.size(); ++i) {
         if (i > 0) {
             exactRel += "/";
-            lowerRel += "/";
         }
         exactRel += useDecl.pathSegments[i];
-        lowerRel += toLowerStr(useDecl.pathSegments[i]);
     }
 
     std::string parentExactRel;
-    std::string parentLowerRel;
     if (useDecl.pathSegments.size() >= 2) {
         for (size_t i = 0; i + 1 < useDecl.pathSegments.size(); ++i) {
             if (i > 0) {
                 parentExactRel += "/";
-                parentLowerRel += "/";
             }
             parentExactRel += useDecl.pathSegments[i];
-            parentLowerRel += toLowerStr(useDecl.pathSegments[i]);
         }
     }
 
-    std::string lastExact = useDecl.pathSegments.back();
-    std::string lastLower = toLowerStr(lastExact);
-
+    // Prefer a qualified module in any search root over a basename fallback.
     for (const auto& root : roots) {
-        std::vector<fs::path> candidates = {
-            root / (exactRel + ".o"),
-            root / (lowerRel + ".o"),
-        };
-        if (!parentExactRel.empty()) {
-            candidates.push_back(root / (parentExactRel + ".o"));
-            candidates.push_back(root / (parentLowerRel + ".o"));
+        fs::path candidate = findCaseInsensitivePath(root, exactRel + ".o");
+        if (isOtherFile(candidate)) return {candidate};
+    }
+    if (!parentExactRel.empty()) {
+        for (const auto& root : roots) {
+            fs::path candidate = findCaseInsensitivePath(root, parentExactRel + ".o");
+            if (isOtherFile(candidate)) return {candidate};
         }
-        candidates.push_back(root / (lastExact + ".o"));
-        candidates.push_back(root / (lastLower + ".o"));
-
-        for (const auto& cand : candidates) {
-            if (fs::exists(cand) && fs::is_regular_file(cand)) {
-                return {cand};
-            }
-        }
-
-        for (const auto& dirRel : {exactRel, lowerRel}) {
-            fs::path dirPath = root / dirRel;
-            if (fs::exists(dirPath) && fs::is_directory(dirPath)) {
-                std::vector<fs::path> files;
-                for (const auto& entry : fs::directory_iterator(dirPath)) {
-                    if (entry.is_regular_file() && entry.path().extension() == ".o") {
-                        files.push_back(entry.path());
-                    }
+    }
+    for (const auto& root : roots) {
+        fs::path dirPath = findCaseInsensitivePath(root, exactRel);
+        if (!dirPath.empty() && fs::is_directory(dirPath)) {
+            std::vector<fs::path> files;
+            for (const auto& entry : fs::directory_iterator(dirPath)) {
+                if (entry.is_regular_file() && entry.path().extension() == ".o") {
+                    files.push_back(entry.path());
                 }
-                std::sort(files.begin(), files.end());
-                if (!files.empty()) return files;
             }
+            std::sort(files.begin(), files.end());
+            if (!files.empty()) return files;
         }
+    }
+    for (const auto& root : roots) {
+        fs::path candidate = findCaseInsensitivePath(root, useDecl.pathSegments.back() + ".o");
+        if (isOtherFile(candidate)) return {candidate};
     }
 
     std::ostringstream err;
@@ -135,7 +157,7 @@ void loadProgramWithIncludes(const fs::path& filePath,
     }
 
     for (const auto& useDecl : part.uses) {
-        auto targets = resolveUseTargets(useDecl, baseDir, projectRoot);
+        auto targets = resolveUseTargets(useDecl, baseDir, projectRoot, filePath);
         for (const auto& target : targets) {
             loadProgramWithIncludes(target, projectRoot, config, visited, merged);
         }

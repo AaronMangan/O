@@ -1,0 +1,5 @@
+namespace Lib.Json;
+
+function parseJson(string source) {
+    return o_json_parse(source);
+}

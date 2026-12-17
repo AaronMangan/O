@@ -125,6 +125,10 @@ namespace App.Models {
 
 `oc` automatically resolves `use` paths to `.o` files relative to the current file, project root (`config.json` directory), and working directory:
 
+Qualified module paths take precedence over a filename-only fallback. Path
+components are matched case-insensitively when an exact match is unavailable;
+ambiguous case-insensitive matches are reported as errors.
+
 ```o
 use Lib.Math as M;
 use Examples.Player;
@@ -218,7 +222,8 @@ including a 4xx or 5xx response, has an empty `error`. A transport failure has
 status `0` and a nonempty `error`. HTTPS uses libcurl's certificate
 verification. Redirects are not followed. Connection and total timeouts are
 5 and 30 seconds; response bodies are limited to 10 MiB. Custom request and
-response headers are not currently exposed.
+response headers are not currently exposed. The response `body` is a string;
+use `Lib.Json` to parse a JSON response.
 
 The server provides explicit request handling:
 
@@ -252,6 +257,31 @@ and bodies to 10 MiB, and uses a five-second socket I/O timeout. It supports
 `Content-Length` bodies, but rejects chunked transfer encoding and `Expect`.
 TLS, routing, request headers, streaming, and concurrent handling are not
 implemented.
+
+## JSON Standard Library (`lib/json.o`)
+
+`parseJson` parses a JSON string into a dynamic value. Use bracket indexing for
+object keys and array positions, including nested values:
+
+```o
+use Lib.Json;
+
+function main() {
+    set data = parseJson('{"name":"Pikachu","id":25,"types":["electric"]}');
+    string name = string(data["name"]);
+    integer id = integer(data["id"]);
+    string kind = string(data["types"][0]);
+    print `@name (@id): @kind`;
+}
+```
+
+Parsing accepts objects, arrays, strings, numbers, booleans, and `null`.
+Objects and arrays use O's array representation; a missing object key returns
+`null`. Check for `null` before casting a required field. Invalid JSON, invalid
+UTF-8, duplicate object keys, nesting beyond 128 levels, and numbers outside
+the range of O's signed 64-bit integers or finite floating-point values raise
+runtime errors. JSON serialization and dot access to parsed keys are not yet
+supported.
 
 ## File Handling Standard Library (`lib/file.o`)
 

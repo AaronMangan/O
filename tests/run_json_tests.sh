@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ulimit -c 0
+
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT
+
+cat > "$tmp_dir/json_test.o" <<'EOF'
+use Lib.Json;
+
+function main() {
+    set doc = parseJson('{"name":"Pika\\u0063hu","id":25,"nested":{"items":[true,null,-1,1.25,{"symbol":"\\uD83D\\uDE00"}]}}');
+    print string(doc["name"]);
+    print integer(doc["id"]);
+    print doc["nested"]["items"][0];
+    print doc["nested"]["items"][1] is null;
+    print integer(doc["nested"]["items"][2]);
+    print float(doc["nested"]["items"][3]);
+    print string(doc["nested"]["items"][4]["symbol"]);
+    print doc["absent"] is null;
+    print parseJson("-9223372036854775808");
+    print parseJson("false");
+    print parseJson("null") is null;
+    set values = Lib.Json.parseJson('[{"name":"first"},2]');
+    print string(values[0]["name"]);
+    print integer(values[1]);
+    set sample = parseJson('{"name":"Pikachu","id":25,"types":["electric"]}');
+    string name = string(sample["name"]);
+    integer id = integer(sample["id"]);
+    string kind = string(sample["types"][0]);
+    print `@name (@id): @kind`;
+}
+EOF
+
+cat > "$tmp_dir/invalid_json.o" <<'EOF'
+use Lib.Json;
+
+function main(string source) {
+    set data = parseJson(source);
+    print data;
+}
+EOF
+
+./bin/oc "$tmp_dir/json_test.o" -c config.json -o "$tmp_dir/json_test"
+./bin/oc "$tmp_dir/invalid_json.o" -c config.json -o "$tmp_dir/invalid_json"
+./bin/oc "$tmp_dir/json_test.o" -c config.json --emit-cpp -o "$tmp_dir/json_test.cpp"
+"${CXX:-c++}" -std=c++17 "$tmp_dir/json_test.cpp" -o "$tmp_dir/emitted_json"
+actual="$("$tmp_dir/json_test")"
+expected=$'Pikachu\n25\ntrue\ntrue\n-1\n1.25\n\360\237\230\200\ntrue\n-9223372036854775808\nfalse\ntrue\nfirst\n2\nPikachu (25): electric'
+if [ "$actual" != "$expected" ]; then
+    printf 'FAIL: JSON parsing\nExpected: %s\nActual: %s\n' "$expected" "$actual"
+    exit 1
+fi
+if [ "$("$tmp_dir/emitted_json")" != "$expected" ]; then
+    echo "FAIL: emitted JSON C++ output differs"
+    exit 1
+fi
+
+for invalid in '{"x":1,}' '[1,]' '01' '1e' '"\q"' '"\uD800"' \
+    '{"x":1,"x":2}' '9223372036854775808' '1e309' $'"\xff"' \
+    '{"x":1} trailing'; do
+    if "$tmp_dir/invalid_json" "$invalid" >"$tmp_dir/invalid.out" 2>&1; then
+        printf 'FAIL: invalid JSON was accepted: %s\n' "$invalid"
+        exit 1
+    fi
+    if ! grep -q 'Invalid JSON at byte' "$tmp_dir/invalid.out"; then
+        printf 'FAIL: JSON error was not reported for: %s\n' "$invalid"
+        cat "$tmp_dir/invalid.out"
+        exit 1
+    fi
+done
+nested="0"
+for ((i = 0; i < 128; i++)); do
+    nested="[$nested]"
+done
+"$tmp_dir/invalid_json" "$nested" >"$tmp_dir/valid.out"
+if "$tmp_dir/invalid_json" "[$nested]" >"$tmp_dir/invalid.out" 2>&1; then
+    echo "FAIL: JSON nesting limit was not enforced"
+    exit 1
+fi
+if ! grep -q 'nesting limit exceeded' "$tmp_dir/invalid.out"; then
+    echo "FAIL: expected a JSON nesting limit diagnostic"
+    cat "$tmp_dir/invalid.out"
+    exit 1
+fi
+echo "PASS: JSON parsing and invalid input"
