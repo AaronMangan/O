@@ -76,7 +76,7 @@ if (name == 'Jasper') {
 } else {
     // Not Jasper? that's ok!
 }
-
+```
 ## Classes
 
 > Classes allow developers to practice OOP and encompasses encapsulation principles

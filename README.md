@@ -2,6 +2,8 @@
 
 **O** is a compiled, hackable programming language written in C++17. Developers can customize keywords, operators, comparisons, conditionals, and comment syntax using a `config.json` file, and compile `.o` source files into native executables.
 
+For the language reference and guides, see [documentation](./documentation/README.md).
+
 ## Prerequisites
 
 - A C++17 compiler (`clang++` or `g++`)
