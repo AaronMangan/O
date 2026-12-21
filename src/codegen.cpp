@@ -432,6 +432,17 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "        }\n"
         << "        return items[it->second];\n"
         << "    }\n"
+        << "    std::vector<OValue> keys() const {\n"
+        << "        std::vector<OValue> result;\n"
+        << "        result.reserve(items.size());\n"
+        << "        for (size_t i = 0; i < items.size(); ++i) {\n"
+        << "            result.emplace_back(static_cast<long long>(i));\n"
+        << "        }\n"
+        << "        for (const auto& entry : colIndex) {\n"
+        << "            if (entry.second < result.size()) result[entry.second] = entry.first;\n"
+        << "        }\n"
+        << "        return result;\n"
+        << "    }\n"
         << "    OValue& set(long long idx, OValue v) {\n"
         << "        if (idx < 0) {\n"
         << "            throw std::out_of_range(\"Array index out of bounds\");\n"
@@ -1586,8 +1597,22 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
             << emitExpr(fes->collection.get(), env) << ") {\n";
         std::unordered_map<std::string, std::string> innerEnv = env;
         std::string itemVar = "o_it_" + std::to_string(tempCounter_++);
-        out << indentStr(indent + 1) << "for (const auto& " << itemVar << " : "
-            << arrVar << "->items) {\n";
+        if (fes->keyName.empty()) {
+            out << indentStr(indent + 1) << "for (const auto& " << itemVar << " : "
+                << arrVar << "->items) {\n";
+        } else {
+            std::string indexVar = "o_idx_" + std::to_string(tempCounter_++);
+            std::string keysVar = "o_keys_" + std::to_string(tempCounter_++);
+            innerEnv[fes->keyName] = "OValue";
+            out << indentStr(indent + 1) << "auto " << keysVar << " = "
+                << arrVar << "->keys();\n";
+            out << indentStr(indent + 1) << "for (size_t " << indexVar << " = 0; "
+                << indexVar << " < " << arrVar << "->items.size(); ++" << indexVar << ") {\n";
+            out << indentStr(indent + 2) << "OValue " << fes->keyName << " = "
+                << keysVar << "[" << indexVar << "];\n";
+            out << indentStr(indent + 2) << "const auto& " << itemVar << " = "
+                << arrVar << "->items[" << indexVar << "];\n";
+        }
         if (fes->itemType.empty()) {
             innerEnv[fes->itemName] = "OValue";
             out << indentStr(indent + 2) << "OValue " << fes->itemName << " = " << itemVar << ";\n";

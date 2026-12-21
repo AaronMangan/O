@@ -597,6 +597,27 @@ EOF
 out_for_loop="$("$TMP_DIR/for_loop")"
 assert_eq $'apple\nfound: banana\ncherry\n10\n20\n3' "$out_for_loop" "for / foreach / loop array iteration"
 
+# 20b. Test key/value iteration over keyed arrays
+cat > "$TMP_DIR/environment.env" <<'EOF'
+FIRST=one
+SECOND=two
+EOF
+
+cat > "$TMP_DIR/key_value_loop.o" <<EOF
+use Lib.Env as Environment;
+
+function main() {
+    array environment = Environment.loadEnv("$TMP_DIR/environment.env");
+    foreach (environment as key => value) {
+        print key + " = " + value;
+    }
+}
+EOF
+
+"$OC" "$TMP_DIR/key_value_loop.o" -c config.json -o "$TMP_DIR/key_value_loop"
+out_key_value_loop="$("$TMP_DIR/key_value_loop")"
+assert_eq $'FIRST = one\nSECOND = two' "$out_key_value_loop" "key/value iteration over keyed arrays"
+
 # 21. Test booleans (set boolean, aliases, expressions, negation, function params/returns)
 cat > "$TMP_DIR/booleans.o" <<'EOF'
 function negate(boolean val) : boolean {

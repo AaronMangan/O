@@ -420,6 +420,13 @@ StmtPtr Parser::parseFor() {
         error(peek(), "Expected 'as' (or ':') after array expression in 'for' loop");
     }
 
+    if (check(TokenType::IDENT) && peek(1).type == TokenType::OP_ASSIGN &&
+        peek(2).type == TokenType::OP_GT) {
+        stmt->keyName = advance().lexeme;
+        advance();
+        advance();
+    }
+
     if (isBuiltinTypeToken(peek().type)) {
         stmt->itemType = canonicalTypeFromToken(advance());
     }

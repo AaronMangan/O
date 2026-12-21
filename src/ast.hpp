@@ -169,6 +169,7 @@ struct WhileStmt : Stmt {
 
 struct ForEachStmt : Stmt {
     ExprPtr collection;
+    std::string keyName;
     std::string itemType; // optional canonical type, empty if inferred (OValue)
     std::string itemName;
     StmtPtr body;

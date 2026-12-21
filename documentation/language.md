@@ -226,6 +226,9 @@ The `for` form iterates an array; it is not C-style `for (init; test; step)`.
 The parser accepts `as`, `in`, `:`, or `=` as the separator. An optional item
 type can be `integer`, `float`, `string`, or `boolean`; each item is converted
 to that type. For example, `for (["1", "2"] as integer n) { print n; }`.
+Use `for (entries as key => value)` to iterate keyed arrays; `key` is the
+string key for a keyed entry and the numeric index for an ordinary array.
+The optional item type applies to `value`.
 The checked-in configuration aliases `for` to `foreach` and `loop`, and
 `while` to `until`. `until (condition)` therefore runs **while** the
 condition is true.
