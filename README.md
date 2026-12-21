@@ -10,6 +10,10 @@ For the language reference and guides, see [documentation](./documentation/READM
 - `make`
 - For programs importing `Lib.Http`: libcurl headers and library, and POSIX sockets
 - For programs importing `Lib.Regex`: PCRE2 8-bit headers and static archive (`libpcre2-8.a`)
+- For programs importing `Lib.Db`: SQLite static archive; optional MySQL and
+  PostgreSQL backends require their client development files and static
+  archives, plus `mysql_config` and `pkg-config`. Transitive client
+  dependencies may remain dynamic.
 - For the end-to-end tests: the `curl` command
 
 ## Building the Compiler
@@ -148,7 +152,13 @@ function main() {
 
 ## Database Connection Library (`lib/db.o`)
 
-Import `Lib.Db` (`lib/db.o`) to connect to **MySQL**, **SQLite**, or **PostgreSQL** databases:
+Import `Lib.Db` (`lib/db.o`) to connect to **MySQL**, **SQLite**, or
+**PostgreSQL** databases:
+`oc` statically links detected client libraries from their `.a` archives, so
+the database client itself is not needed on the machine running the executable.
+Some transitive dependencies (for example TLS libraries) can remain dynamic.
+Install the corresponding development packages and static archives on the
+machine compiling the O program.
 
 ```o
 use Lib.Db;

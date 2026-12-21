@@ -307,8 +307,15 @@ function main() {
 
 `Lib.Db` supports SQLite, MySQL/MariaDB, and PostgreSQL through native
 libraries, subject to the libraries detected and linked by the compiler.
-SQLite requires SQLite development files; MySQL and PostgreSQL require their
-respective client development libraries.
+The compiler statically links each detected client library from its `.a`
+archive, so the machine running the resulting executable does not need the
+SQLite, MySQL, or PostgreSQL client library installed. SQLite development
+files are required; MySQL and PostgreSQL additionally need their respective
+client development files and linker metadata tools (`mysql_config` and
+`pkg-config`). Other dependencies of those clients, such as TLS libraries,
+may still be dynamically linked and must be available at runtime. If a
+database backend is detected but its static archive or required linker
+metadata is unavailable, compilation fails with an error.
 
 | Constructor function | Result |
 | --- | --- |

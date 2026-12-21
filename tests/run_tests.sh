@@ -750,6 +750,13 @@ function main() {
 EOF
 
 "$OC" "$TMP_DIR/db_test.o" -c config.json -o "$TMP_DIR/db_test"
+if command -v otool >/dev/null 2>&1; then
+    sql_client_dependencies="$(otool -L "$TMP_DIR/db_test" | grep -E 'lib(sqlite3|mysqlclient|pq)(\.[0-9]+)?\.dylib' || true)"
+    assert_eq "" "$sql_client_dependencies" "SQL client libraries linked statically"
+elif command -v ldd >/dev/null 2>&1; then
+    sql_client_dependencies="$(ldd "$TMP_DIR/db_test" | grep -E 'lib(sqlite3|mysqlclient|pq)\.so([.]|$)' || true)"
+    assert_eq "" "$sql_client_dependencies" "SQL client libraries linked statically"
+fi
 out_db="$("$TMP_DIR/db_test")"
 expected_db=$'true\n2\n2\nrows=[[1,"Aaron",28],[2,"Jasper\'s",31]]\nfalse\nfalse'
 assert_eq "$expected_db" "$out_db" "database connection library (SQLite + MySQL driver)"
