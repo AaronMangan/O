@@ -82,6 +82,8 @@ LanguageConfig LanguageConfig::defaults() {
     cfg.registerAlias("return", TokenType::KW_RETURN);
     cfg.registerAlias("if", TokenType::KW_IF);
     cfg.registerAlias("else", TokenType::KW_ELSE);
+    cfg.registerAlias("match", TokenType::KW_MATCH);
+    cfg.registerAlias("default", TokenType::KW_DEFAULT);
     cfg.registerAlias("class", TokenType::KW_CLASS);
     cfg.registerAlias("new", TokenType::KW_NEW);
     cfg.registerAlias("this", TokenType::KW_THIS);
@@ -121,6 +123,7 @@ LanguageConfig LanguageConfig::defaults() {
     cfg.registerAlias("&&", TokenType::OP_AND);
     cfg.registerAlias("||", TokenType::OP_OR);
     cfg.registerAlias("??", TokenType::OP_NULL_COALESCE);
+    cfg.registerAlias("=>", TokenType::OP_ARROW);
     cfg.registerAlias("is null", TokenType::OP_IS_NULL);
     cfg.registerAlias("is not null", TokenType::OP_IS_NOT_NULL);
     cfg.registerAlias(".", TokenType::DOT);
@@ -149,6 +152,8 @@ void LanguageConfig::loadFromJsonString(const std::string& jsonStr) {
         {"return", TokenType::KW_RETURN},
         {"if", TokenType::KW_IF},
         {"else", TokenType::KW_ELSE},
+        {"match", TokenType::KW_MATCH},
+        {"default", TokenType::KW_DEFAULT},
         {"class", TokenType::KW_CLASS},
         {"new", TokenType::KW_NEW},
         {"this", TokenType::KW_THIS},
@@ -184,6 +189,7 @@ void LanguageConfig::loadFromJsonString(const std::string& jsonStr) {
         {"&&", TokenType::OP_AND},
         {"||", TokenType::OP_OR},
         {"??", TokenType::OP_NULL_COALESCE},
+        {"=>", TokenType::OP_ARROW},
         {"is null", TokenType::OP_IS_NULL},
         {"is not null", TokenType::OP_IS_NOT_NULL},
         {".", TokenType::DOT},

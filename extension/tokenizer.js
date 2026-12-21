@@ -22,6 +22,8 @@ const CANONICAL_STYLES = {
   else: { tokenType: 'keyword', tokenModifiers: [] },
   while: { tokenType: 'keyword', tokenModifiers: [] },
   for: { tokenType: 'keyword', tokenModifiers: [] },
+  match: { tokenType: 'keyword', tokenModifiers: [] },
+  default: { tokenType: 'keyword', tokenModifiers: [] },
   return: { tokenType: 'keyword', tokenModifiers: [] },
   include: { tokenType: 'keyword', tokenModifiers: [] },
 
@@ -73,6 +75,7 @@ const CANONICAL_STYLES = {
   '&&': { tokenType: 'operator', tokenModifiers: [] },
   '||': { tokenType: 'operator', tokenModifiers: [] },
   '??': { tokenType: 'operator', tokenModifiers: [] },
+  '=>': { tokenType: 'operator', tokenModifiers: [] },
   'is null': { tokenType: 'operator', tokenModifiers: [] },
   'is not null': { tokenType: 'operator', tokenModifiers: [] },
   '.': { tokenType: 'operator', tokenModifiers: [] },

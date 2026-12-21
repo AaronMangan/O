@@ -141,6 +141,24 @@ arrays both use the same underlying array representation. Array literals are
 positional; associative literal syntax such as `["name" = "O"]` is not a
 dictionary literal.
 
+The following built-in functions are available without an import:
+
+| Function | Result |
+| --- | --- |
+| `inArray(value, array) : boolean` | Tests values using O's `==` comparison; nested arrays compare by identity. |
+| `mergeArrays(first, second) : array` | Returns a new shallow array, appending numeric entries and replacing duplicate string-keyed values with the later value. |
+| `splitArray(array, index) : array` | Returns `[before, after]`, split at the zero-based index. Both parts preserve string keys; numeric entries are reindexed. |
+| `toJson(value) : string` | Serializes array values and primitives to JSON; nested arrays are supported. |
+
+Neither merge nor split modifies its input, but nested arrays remain shared.
+The split index must be between zero and the array length, inclusive; invalid
+indexes and non-array arguments cause errors. `toJson` emits positional arrays
+as JSON arrays and arrays with string keys as objects. For mixed arrays, numeric
+indexes become string keys; duplicate resulting object keys cause an error.
+Empty parsed JSON objects and empty pieces split from keyed arrays remain
+objects; other empty arrays encode as `[]`.
+Cyclic arrays, non-finite numbers, and nesting beyond 128 containers are errors.
+
 For JSON conversion see [standard-library.md](standard-library.md#json--libjson).
 In particular, `parseJson` already converts nested JSON containers; do not
 pass an already-parsed array to `jsonToArray`, which expects a JSON string.
@@ -235,6 +253,39 @@ condition is true.
 
 There are currently no `break` or `continue` statements and no `do` loop.
 Conditions and loop bodies can be single statements or blocks.
+
+### Match
+
+`match` selects the first matching arm using O's ordinary `==` comparison.
+The subject is evaluated once, and conditions are evaluated left to right
+until one matches. An arm may list several comma-separated conditions.
+
+```o
+match (command) {
+    "exit" => running = false,
+    "help", "?" => showHelp(),
+    default => { print "Unknown command"; },
+}
+
+string label = match (count) {
+    0 => "empty",
+    default => {
+        print "Counting items";
+        return "nonempty";
+    },
+};
+```
+
+Arm results may be expressions, including named function or method calls, or
+blocks of statements. A `return` inside an arm block exits that block, not the
+enclosing function. In a standalone match its result is discarded, and no
+matching arm means no action. The trailing semicolon is optional for a
+standalone match.
+
+A match used as a value requires exactly one `default` arm. Each block arm
+must return a value; reaching the end without returning raises a runtime error.
+Branches with different primitive or array types produce a dynamic value.
+The `match`, `default`, and `=>` tokens can be customized in configuration.
 
 ## Functions
 

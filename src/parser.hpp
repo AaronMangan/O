@@ -41,6 +41,8 @@ private:
     StmtPtr parseIf();
     StmtPtr parseWhile();
     StmtPtr parseFor();
+    std::unique_ptr<MatchExpr> parseMatch(bool isStatement);
+    ExprPtr parseMatchArmValue();
     StmtPtr parsePrint();
     StmtPtr parseWait();
     StmtPtr parseReturn();

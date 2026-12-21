@@ -77,7 +77,7 @@ procedure main() {
         output diff;
     }
 
-    where (count strictly is 3 && count strinctly is not "3") {
+    where (count strictly is 3 && count strictly is not "3") {
         say q;
     }
 
@@ -744,7 +744,7 @@ echo "PASS: unknown type rejected at compile time"
 
 # 24. Test Database Connection library (SQLite end-to-end + MySQL/Postgres driver diagnostics)
 cat > "$TMP_DIR/db_test.o" <<EOF
-include "$(pwd)/lib/db.o";
+include "$(pwd)/lib/database.o";
 
 function main() {
     Database db = connectSQLite(":memory:");
@@ -982,7 +982,7 @@ assert_eq $'true\ntrue\ntrue\n2020-01-01 00:00:00' "$out_date" "built-in Date cl
 
 # 29. Test explicit nullable types (type?, is null, is not null, ??, DB NULLs, compile-time safety)
 cat > "$TMP_DIR/nullable_test.o" <<EOF
-use Lib.Db;
+use Lib.Database;
 
 function findCode(boolean found) : integer? {
     if (found) {
@@ -1114,6 +1114,8 @@ echo "PASS: protected member inaccessible from outside class"
 
 bash ./tests/run_http_tests.sh
 bash ./tests/run_json_tests.sh
+bash ./tests/run_array_tests.sh
+bash ./tests/run_match_tests.sh
 bash ./tests/run_regex_tests.sh
 bash ./tests/run_env_tests.sh
 echo "All tests passed!"

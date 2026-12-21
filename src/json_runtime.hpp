@@ -229,6 +229,7 @@ private:
         }
         if (take('{')) {
             auto object = std::make_shared<OArray>();
+            object->jsonObject = true;
             whitespace();
             if (take('}')) return object;
             while (true) {

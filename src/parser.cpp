@@ -329,6 +329,14 @@ StmtPtr Parser::parseStatement() {
     if (match(TokenType::KW_IF)) return parseIf();
     if (match(TokenType::KW_WHILE)) return parseWhile();
     if (match(TokenType::KW_FOR)) return parseFor();
+    if (match(TokenType::KW_MATCH)) {
+        auto stmt = std::make_unique<ExprStmt>();
+        stmt->line = previous().line;
+        stmt->col = previous().column;
+        stmt->expr = parseMatch(true);
+        match(TokenType::SEMICOLON);
+        return stmt;
+    }
     if (match(TokenType::KW_PRINT)) return parsePrint();
     if (match(TokenType::KW_WAIT)) return parseWait();
     if (match(TokenType::KW_RETURN)) return parseReturn();
@@ -420,11 +428,14 @@ StmtPtr Parser::parseFor() {
         error(peek(), "Expected 'as' (or ':') after array expression in 'for' loop");
     }
 
-    if (check(TokenType::IDENT) && peek(1).type == TokenType::OP_ASSIGN &&
-        peek(2).type == TokenType::OP_GT) {
+    if (check(TokenType::IDENT) &&
+        (peek(1).type == TokenType::OP_ARROW ||
+         (peek(1).type == TokenType::OP_ASSIGN && peek(2).type == TokenType::OP_GT))) {
         stmt->keyName = advance().lexeme;
-        advance();
-        advance();
+        if (!match(TokenType::OP_ARROW)) {
+            advance();
+            advance();
+        }
     }
 
     if (isBuiltinTypeToken(peek().type)) {
@@ -436,6 +447,58 @@ StmtPtr Parser::parseFor() {
     expect(TokenType::RPAREN, "Expected ')' after 'for' clause");
     stmt->body = parseStatement();
     return stmt;
+}
+
+ExprPtr Parser::parseMatchArmValue() {
+    size_t savedPos = pos_;
+    ExprPtr lhs = parsePostfix();
+    bool isLvalue = dynamic_cast<VarExpr*>(lhs.get()) ||
+                    dynamic_cast<MemberExpr*>(lhs.get()) ||
+                    dynamic_cast<IndexExpr*>(lhs.get());
+    if (isLvalue && (match(TokenType::OP_ASSIGN) ||
+                     match(TokenType::OP_PLUS_ASSIGN) || match(TokenType::OP_MINUS_ASSIGN) ||
+                     match(TokenType::OP_STAR_ASSIGN) || match(TokenType::OP_SLASH_ASSIGN))) {
+        auto assign = std::make_unique<AssignExpr>();
+        assign->line = lhs->line;
+        assign->col = lhs->col;
+        assign->op = previous().type;
+        assign->target = std::move(lhs);
+        assign->value = parseExpression();
+        return assign;
+    }
+    pos_ = savedPos;
+    return parseExpression();
+}
+
+std::unique_ptr<MatchExpr> Parser::parseMatch(bool isStatement) {
+    auto node = std::make_unique<MatchExpr>();
+    node->line = previous().line;
+    node->col = previous().column;
+    node->isStatement = isStatement;
+    expect(TokenType::LPAREN, "Expected '(' after 'match'");
+    node->subject = parseExpression();
+    expect(TokenType::RPAREN, "Expected ')' after match subject");
+    expect(TokenType::LBRACE, "Expected '{' after match subject");
+    bool hasDefault = false;
+    while (!check(TokenType::RBRACE) && !isAtEnd()) {
+        MatchArm arm;
+        if (match(TokenType::KW_DEFAULT)) {
+            if (hasDefault) error(previous(), "Duplicate default match arm");
+            arm.isDefault = true;
+            hasDefault = true;
+        } else {
+            arm.conditions.push_back(parseExpression());
+            while (match(TokenType::COMMA)) arm.conditions.push_back(parseExpression());
+        }
+        expect(TokenType::OP_ARROW, "Expected '=>' after match condition");
+        if (match(TokenType::LBRACE)) arm.block = parseBlock();
+        else arm.value = parseMatchArmValue();
+        node->arms.push_back(std::move(arm));
+        if (!match(TokenType::COMMA)) break;
+    }
+    expect(TokenType::RBRACE, "Expected '}' after match arms");
+    if (!isStatement && !hasDefault) error(previous(), "Match expression requires a default arm");
+    return node;
 }
 
 StmtPtr Parser::parsePrint() {
@@ -757,6 +820,7 @@ ExprPtr Parser::parsePostfix() {
 }
 
 ExprPtr Parser::parsePrimary() {
+    if (match(TokenType::KW_MATCH)) return parseMatch(false);
     if (match(TokenType::INT_LIT)) {
         auto node = std::make_unique<IntLitExpr>(std::stoll(previous().lexeme));
         node->line = previous().line;

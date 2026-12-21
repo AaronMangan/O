@@ -45,9 +45,10 @@ inside level 52 remain typed. It validates even the retained content.
 Invalid JSON, invalid UTF-8, duplicate object keys, out-of-range numbers, and
 the `parseJson` nesting limit produce runtime errors. Integers use signed
 64-bit storage and floating-point values use finite `double` values. Object
-key dot access and general-purpose JSON serialization are not currently
-exposed as JSON library functions. Note that string interpolation of arrays
-or objects has its own JSON-like output behavior.
+key dot access is not currently exposed as a JSON library function. The
+built-in `toJson(value)` serializes arrays and primitive values without an
+import; see the [array reference](language.md#arrays-and-indexing). String
+interpolation of arrays or objects has its own JSON-like output behavior.
 
 ## Environment configuration — `Lib.Env`
 
@@ -77,7 +78,7 @@ DB_PASSWORD="replace-with-a-secret"
 
 ```o
 use Lib.Env;
-use Lib.Db;
+use Lib.Database;
 
 function main() {
     set config = loadEnv(".env");
@@ -338,7 +339,7 @@ statements**, and the substitution logic is not a full SQL parser. Do not rely
 on them as a security boundary for untrusted input.
 
 ```o
-use Lib.Db;
+use Lib.Database;
 
 function main() {
     Database db = connectSQLite(":memory:");

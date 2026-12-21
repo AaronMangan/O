@@ -184,6 +184,19 @@ Two types of lops should be support:
     }
 ```
 
+## Match
+
+`match` selects the first arm equal to its subject. Arms can call functions or
+contain statement blocks. Value-producing matches require a `default` arm;
+block arms produce their value with `return`.
+
+```o
+string label = match (count) {
+    0 => "empty",
+    default => { return "nonempty"; },
+};
+```
+
 ## HTTP Library
 
 `use Lib.Http;` imports HTTP/HTTPS client functions and an experimental,

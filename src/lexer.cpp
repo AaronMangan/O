@@ -233,6 +233,7 @@ Token Lexer::readSymbol() {
     static const OpEntry builtInOps[] = {
         {"===", TokenType::OP_STRICT_EQ},
         {"!==", TokenType::OP_STRICT_NEQ},
+        {"=>", TokenType::OP_ARROW},
         {"==", TokenType::OP_EQ},
         {"!=", TokenType::OP_NEQ},
         {"<=", TokenType::OP_LTE},

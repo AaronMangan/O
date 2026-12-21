@@ -48,7 +48,7 @@
         "==": ["is"],
         "!=": ["is not"],
         "===": ["strictly is"],
-        "!==": ["strinctly is not"],
+        "!==": ["strictly is not"],
         ">": ["greater than", "gt"],
         "<": ["less than", "lt"],
         ">=": ["greater than or equal", "gte"],

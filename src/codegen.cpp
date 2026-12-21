@@ -1,4 +1,5 @@
 #include "codegen.hpp"
+#include "array_runtime.hpp"
 #include "env_runtime.hpp"
 #include "http_runtime.hpp"
 #include "json_runtime.hpp"
@@ -129,7 +130,7 @@ std::string CodeGenerator::cppToOType(const std::string& cppType) const {
     if (cppType == "OArrayPtr") return "array";
     if (cppType == "void") return "void";
     if (cppType == "std::nullptr_t") return "null";
-    if (cppType == "OValue" || cppType == "auto") return "any";
+    if (cppType == "OValue" || cppType == "OVal" || cppType == "auto") return "any";
     const std::string optPrefix = "std::optional<";
     if (cppType.rfind(optPrefix, 0) == 0 && cppType.back() == '>') {
         std::string inner = cppType.substr(optPrefix.size(), cppType.size() - optPrefix.size() - 1);
@@ -226,6 +227,8 @@ std::string CodeGenerator::inferExprType(
     if (dynamic_cast<const ArrayLitExpr*>(expr)) return "OArrayPtr";
     if (dynamic_cast<const IndexExpr*>(expr)) return "OValue";
     if (dynamic_cast<const NullLitExpr*>(expr)) return "std::nullptr_t";
+    if (auto* match = dynamic_cast<const MatchExpr*>(expr)) return inferMatchType(match, env);
+    if (auto* assign = dynamic_cast<const AssignExpr*>(expr)) return inferExprType(assign->target.get(), env);
     if (dynamic_cast<const ThisExpr*>(expr)) {
         return currentClass_.empty() ? "void" : ("std::shared_ptr<" + classCppNames_.at(currentClass_) + ">");
     }
@@ -331,6 +334,65 @@ std::string CodeGenerator::inferExprType(
     return "auto";
 }
 
+std::string CodeGenerator::inferMatchType(
+    const MatchExpr* expr, const std::unordered_map<std::string, std::string>& env) const {
+    if (expr->isStatement) return "void";
+    std::string result;
+    auto addType = [&](std::string type) {
+        if (type == "void") {
+            throw std::runtime_error("Match expression arm must return a value at line " +
+                                     std::to_string(expr->line));
+        }
+        if (type == "auto" || type == "OValue") type = "OVal";
+        if (result.empty()) result = type;
+        else if (result == type) return;
+        else if ((result == "long long" && type == "double") ||
+                 (result == "double" && type == "long long")) result = "double";
+        else result = "OVal";
+    };
+    auto visit = [&](auto&& self, const Stmt* stmt,
+                     const std::unordered_map<std::string, std::string>& scope) -> void {
+        if (auto* block = dynamic_cast<const BlockStmt*>(stmt)) {
+            auto local = scope;
+            for (const auto& child : block->statements) {
+                if (auto* vd = dynamic_cast<const VarDeclStmt*>(child.get())) {
+                    local[vd->name] = vd->typeName.empty()
+                                          ? inferExprType(vd->initializer.get(), local)
+                                          : mapType(vd->typeName);
+                } else {
+                    self(self, child.get(), local);
+                }
+            }
+        } else if (auto* ret = dynamic_cast<const ReturnStmt*>(stmt)) {
+            addType(inferExprType(ret->value.get(), scope));
+        } else if (auto* branch = dynamic_cast<const IfStmt*>(stmt)) {
+            self(self, branch->thenBranch.get(), scope);
+            if (branch->elseBranch) self(self, branch->elseBranch.get(), scope);
+        } else if (auto* loop = dynamic_cast<const WhileStmt*>(stmt)) {
+            self(self, loop->body.get(), scope);
+        } else if (auto* loop = dynamic_cast<const ForEachStmt*>(stmt)) {
+            auto local = scope;
+            if (!loop->keyName.empty()) local[loop->keyName] = "OValue";
+            local[loop->itemName] = loop->itemType.empty() ? "OValue" : mapType(loop->itemType);
+            self(self, loop->body.get(), local);
+        }
+    };
+    for (const auto& arm : expr->arms) {
+        if (arm.block) {
+            std::string prior = result;
+            result.clear();
+            visit(visit, arm.block.get(), env);
+            if (result.empty()) addType("void");
+            std::string blockType = result;
+            result = prior;
+            addType(blockType);
+        } else {
+            addType(inferExprType(arm.value.get(), env));
+        }
+    }
+    return result;
+}
+
 std::string CodeGenerator::inferBlockReturnType(
     const BlockStmt* block, const std::unordered_map<std::string, std::string>& env) const {
     if (!block) return "void";
@@ -382,7 +444,10 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "#include <ctime>\n"
         << "#include <filesystem>\n"
         << "#include <fstream>\n"
+        << "#include <iomanip>\n"
         << "#include <iostream>\n"
+        << "#include <limits>\n"
+        << "#include <locale>\n"
         << "#include <memory>\n"
         << "#include <optional>\n"
         << "#include <regex>\n"
@@ -417,6 +482,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "struct OArray {\n"
         << "    std::vector<OValue> items;\n"
         << "    std::unordered_map<std::string, size_t> colIndex;\n"
+        << "    bool jsonObject = false;\n"
         << "    void push(OValue v) { items.push_back(std::move(v)); }\n"
         << "    long long length() const { return static_cast<long long>(items.size()); }\n"
         << "    OValue& operator[](long long idx) {\n"
@@ -454,6 +520,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "        return items[static_cast<size_t>(idx)];\n"
         << "    }\n"
         << "    OValue& set(const std::string& key, OValue v) {\n"
+        << "        jsonObject = true;\n"
         << "        auto it = colIndex.find(key);\n"
         << "        if (it != colIndex.end() && it->second < items.size()) {\n"
         << "            items[it->second] = std::move(v);\n"
@@ -811,6 +878,12 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "inline bool o_cast_bool(const OVal& x) { return o_cast_bool(x.v); }\n"
         << "inline bool o_is_null(const OVal& x) { return o_is_null(x.v); }\n"
         << "inline bool o_not(const OVal& x) { return o_not(x.v); }\n"
+        << "template <typename A, typename B>\n"
+        << "inline bool o_match_eq(const A& a, const B& b) {\n"
+        << "    if constexpr (std::is_same_v<std::decay_t<A>, OVal>) return o_match_eq(a.v, b);\n"
+        << "    else if constexpr (std::is_same_v<std::decay_t<B>, OVal>) return o_match_eq(a, b.v);\n"
+        << "    else return o_eq(a, b);\n"
+        << "}\n"
         << "inline OVal o_index(const OArrayPtr& arr, long long idx) {\n"
         << "    if (!arr) throw std::runtime_error(\"Cannot index null array\");\n"
         << "    return OVal((*arr)[idx]);\n"
@@ -829,6 +902,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "}\n"
         << "inline OVal o_index(const OVal& x, long long idx) { return o_index(x.v, idx); }\n"
         << "inline OVal o_index(const OVal& x, const std::string& key) { return o_index(x.v, key); }\n"
+        << ARRAY_RUNTIME
         << "template <typename T>\n"
         << "inline std::optional<T> o_to_optional(std::nullptr_t) { return std::nullopt; }\n"
         << "template <typename T>\n"
@@ -1535,11 +1609,17 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
         out << indentStr(indent) << "o_wait(" << emitExpr(wts->durationMs.get(), env) << ");\n";
     } else if (auto* rs = dynamic_cast<const ReturnStmt*>(stmt)) {
         if (rs->value) {
-            if (!currentReturnOType_.empty()) {
+            if (currentMatchReturnType_.empty() && !currentReturnOType_.empty()) {
                 checkAssignable(currentReturnOType_, inferOType(rs->value.get(), env),
                                 rs->line, "return statement");
             }
             std::string retExpr = emitExpr(rs->value.get(), env);
+            if (currentMatchReturnType_ == "void") {
+                out << indentStr(indent) << "(void)(" << retExpr << "); return;\n";
+                return;
+            }
+            if (currentMatchReturnType_ == "OVal")
+                retExpr = "OVal(o_array_value(" + retExpr + "))";
             if (dynamic_cast<const NullLitExpr*>(rs->value.get()) &&
                 !currentReturnOType_.empty() && currentReturnOType_.back() == '?') {
                 std::string mapped = mapType(currentReturnOType_);
@@ -1549,6 +1629,9 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
             }
             out << indentStr(indent) << "return " << retExpr << ";\n";
         } else {
+            if (!currentMatchReturnType_.empty() && currentMatchReturnType_ != "void")
+                throw std::runtime_error("Match expression arm must return a value at line " +
+                                         std::to_string(rs->line));
             out << indentStr(indent) << "return;\n";
         }
     } else if (auto* ifs = dynamic_cast<const IfStmt*>(stmt)) {
@@ -1649,6 +1732,59 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
 
 std::string CodeGenerator::emitExpr(const Expr* expr,
                                     const std::unordered_map<std::string, std::string>& env) {
+    if (auto* match = dynamic_cast<const MatchExpr*>(expr)) {
+        std::string resultType = inferMatchType(match, env);
+        std::string subject = "o_match_" + std::to_string(tempCounter_++);
+        std::ostringstream code;
+        code << "([&]() -> " << resultType << " {\n";
+        code << "    auto " << subject << " = " << emitExpr(match->subject.get(), env) << ";\n";
+        const MatchArm* defaultArm = nullptr;
+        auto emitArm = [&](const MatchArm& arm) {
+            if (arm.block) {
+                if (match->isStatement) code << "        ([&]() -> void {\n";
+                std::unordered_map<std::string, std::string> innerEnv = env;
+                std::string savedReturn = currentReturnOType_;
+                std::string savedMatchReturn = currentMatchReturnType_;
+                currentReturnOType_.clear();
+                currentMatchReturnType_ = match->isStatement ? "void" : resultType;
+                for (const auto& stmt : arm.block->statements)
+                    emitStmt(code, stmt.get(), match->isStatement ? 3 : 2, innerEnv);
+                currentReturnOType_ = savedReturn;
+                currentMatchReturnType_ = savedMatchReturn;
+                if (match->isStatement) code << "        })();\n";
+                else code << "        throw std::runtime_error(\"Match arm did not return a value\");\n";
+            } else if (match->isStatement) {
+                code << "        (void)(" << emitExpr(arm.value.get(), env) << ");\n";
+            } else {
+                std::string value = emitExpr(arm.value.get(), env);
+                if (resultType == "OVal") value = "OVal(o_array_value(" + value + "))";
+                code << "        return " << value << ";\n";
+            }
+        };
+        bool first = true;
+        for (const auto& arm : match->arms) {
+            if (arm.isDefault) {
+                defaultArm = &arm;
+                continue;
+            }
+            code << "    " << (first ? "if (" : "else if (");
+            for (size_t i = 0; i < arm.conditions.size(); ++i) {
+                if (i) code << " || ";
+                code << "o_match_eq(" << subject << ", " << emitExpr(arm.conditions[i].get(), env) << ")";
+            }
+            code << ") {\n";
+            emitArm(arm);
+            code << "    }\n";
+            first = false;
+        }
+        if (defaultArm) {
+            if (!first) code << "    else {\n";
+            emitArm(*defaultArm);
+            if (!first) code << "    }\n";
+        }
+        code << "}())";
+        return code.str();
+    }
     if (auto* i = dynamic_cast<const IntLitExpr*>(expr)) {
         return std::to_string(i->value) + "LL";
     }
@@ -1962,6 +2098,7 @@ std::string CodeGenerator::generate(const Program& program) {
     fnCppNames_.clear();
     nsAliases_.clear();
     knownNamespaces_.clear();
+    currentMatchReturnType_.clear();
     tempCounter_ = 0;
 
     for (const auto& u : program.uses) {
@@ -2008,6 +2145,15 @@ std::string CodeGenerator::generate(const Program& program) {
             fnCppNames_[fn.name] = cppName;
         }
         if (!fn.ns.empty()) knownNamespaces_.insert(fn.ns);
+    }
+
+    for (const auto& builtin : {
+             std::pair{"inArray", std::pair{"o_array_contains", "bool"}},
+             std::pair{"mergeArrays", std::pair{"o_array_merge", "OArrayPtr"}},
+             std::pair{"splitArray", std::pair{"o_array_split", "OArrayPtr"}},
+             std::pair{"toJson", std::pair{"o_array_to_json", "std::string"}}}) {
+        if (fnCppNames_.emplace(builtin.first, builtin.second.first).second)
+            fnReturnTypes_[builtin.first] = builtin.second.second;
     }
 
     // Fixed-point pass so forward-referenced function return types resolve cleanly

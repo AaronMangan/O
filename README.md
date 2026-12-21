@@ -161,7 +161,7 @@ Install the corresponding development packages and static archives on the
 machine compiling the O program.
 
 ```o
-use Lib.Db;
+use Lib.Database;
 
 function main() {
     // MySQL (requires mysql-client installed, e.g. `brew install mysql-client`)

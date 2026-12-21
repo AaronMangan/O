@@ -21,6 +21,8 @@ enum class TokenType {
     KW_RETURN,
     KW_IF,
     KW_ELSE,
+    KW_MATCH,
+    KW_DEFAULT,
     KW_CLASS,
     KW_NEW,
     KW_THIS,
@@ -68,6 +70,7 @@ enum class TokenType {
     OP_IS_NOT_NULL,
     OP_QUESTION,
     OP_COLON,
+    OP_ARROW,
 
     // Punctuation
     LPAREN,
@@ -113,6 +116,8 @@ inline std::string tokenTypeName(TokenType t) {
         case TokenType::KW_RETURN: return "return";
         case TokenType::KW_IF: return "if";
         case TokenType::KW_ELSE: return "else";
+        case TokenType::KW_MATCH: return "match";
+        case TokenType::KW_DEFAULT: return "default";
         case TokenType::KW_CLASS: return "class";
         case TokenType::KW_NEW: return "new";
         case TokenType::KW_THIS: return "this";
@@ -156,6 +161,7 @@ inline std::string tokenTypeName(TokenType t) {
         case TokenType::OP_IS_NOT_NULL: return "is not null";
         case TokenType::OP_QUESTION: return "?";
         case TokenType::OP_COLON: return ":";
+        case TokenType::OP_ARROW: return "=>";
         case TokenType::LPAREN: return "(";
         case TokenType::RPAREN: return ")";
         case TokenType::LBRACE: return "{";

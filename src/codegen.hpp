@@ -23,6 +23,7 @@ private:
     std::string currentClass_;
     std::unordered_set<std::string> currentClassMethods_;
     std::string currentReturnOType_;
+    std::string currentMatchReturnType_;
     size_t tempCounter_ = 0;
 
     static std::string mangleNs(const std::string& ns);
@@ -39,6 +40,8 @@ private:
                               const std::unordered_map<std::string, std::string>& env) const;
     std::string inferBlockReturnType(const BlockStmt* block,
                                      const std::unordered_map<std::string, std::string>& env) const;
+    std::string inferMatchType(const MatchExpr* expr,
+                               const std::unordered_map<std::string, std::string>& env) const;
 
     void emitPreamble(std::ostringstream& out, bool withDb, bool withHttp,
                       bool withJson, bool withRegex, bool withEnv) const;

@@ -65,11 +65,11 @@ These are registered even when no configuration file is found:
 
 ```text
 set function while for print input wait include namespace use type return
-if else class new this true false null public protected private extends
+if else match default class new this true false null public protected private extends
 integer float string boolean array object
 ```
 
-Core operators are `+ - * / ++ -- = == != === !== < > <= >= ! && || ??`
+Core operators are `+ - * / ++ -- = == != === !== < > <= >= ! && || ?? =>`
 and `.`. The lexer also recognizes `+= -= *= /=`, `?`, `:`, punctuation,
 and the null predicates `is null` and `is not null`. Operators and
 punctuation are explained in [language.md](language.md).
@@ -99,12 +99,12 @@ The checked-in [config.json](../config.json) additionally provides:
 | `++` / `--` | `increment` / `decrement` |
 | `=` / `.` | `equals`, `equal`, `as` / `->` |
 | `==` / `!=` | `is` / `is not` |
-| `===` / `!==` | `strictly is` / `strinctly is not` |
+| `===` / `!==` | `strictly is` / `strictly is not` |
 | `>` / `<` | `greater than`, `gt` / `less than`, `lt` |
 | `>=` / `<=` | `greater than or equal`, `gte` / `less than or equal`, `lte` |
 | `if` / `else` / `!` | `where` / `otherwise` / `not` |
 
-`strinctly is not` is spelled that way in the checked-in configuration.
+`strictly is not` is spelled that way in the checked-in configuration.
 `until` is an alias for `while`, not a negated loop. These aliases are not
 available when using a different configuration unless that configuration
 defines them.

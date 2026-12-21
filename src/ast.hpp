@@ -156,6 +156,19 @@ struct BlockStmt : Stmt {
     std::vector<StmtPtr> statements;
 };
 
+struct MatchArm {
+    std::vector<ExprPtr> conditions;
+    ExprPtr value;
+    std::unique_ptr<BlockStmt> block;
+    bool isDefault = false;
+};
+
+struct MatchExpr : Expr {
+    ExprPtr subject;
+    std::vector<MatchArm> arms;
+    bool isStatement = false;
+};
+
 struct IfStmt : Stmt {
     ExprPtr condition;
     StmtPtr thenBranch;
