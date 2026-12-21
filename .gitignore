@@ -1,5 +1,2 @@
 examples/*
-!examples/http_server.o
-!examples/http_client.o
-!examples/regex.o
 bin/
