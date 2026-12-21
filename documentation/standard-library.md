@@ -49,6 +49,118 @@ key dot access and general-purpose JSON serialization are not currently
 exposed as JSON library functions. Note that string interpolation of arrays
 or objects has its own JSON-like output behavior.
 
+## Environment configuration — `Lib.Env`
+
+`loadEnv(path) : array` reads a `.env` file and returns its entries as an
+O array keyed by environment-variable name. Access values with string keys,
+such as `config["DB_HOST"]`; missing keys return `null`. It does not modify
+the process environment or interpolate references to other variables.
+
+The parser accepts `KEY=VALUE` lines and an optional `export ` prefix. Blank
+lines and lines beginning with `#` are ignored. Keys must start with a letter
+or underscore and contain only letters, digits, or underscores. Unquoted
+values are trimmed; an inline comment begins at `#` when preceded by
+whitespace. Single-quoted values are literal. Double-quoted values support
+`\n`, `\r`, `\t`, `\\`, `\"`, and `\$` escapes. Quoted values may contain
+`#` characters and can be followed by a comment. Duplicate keys use the last
+value. Multiline values and variable expansion are not supported. Malformed
+entries and missing files raise runtime errors. Unrecognized escapes in
+double-quoted values are preserved as written.
+
+```env
+DB_HOST=localhost
+DB_PORT=3306
+DB_NAME=my_app
+DB_USER=app_user
+DB_PASSWORD="replace-with-a-secret"
+```
+
+```o
+use Lib.Env;
+use Lib.Db;
+
+function main() {
+    set config = loadEnv(".env");
+    if (config["DB_HOST"] is null || config["DB_PASSWORD"] is null) {
+        print "Database settings are missing";
+        return;
+    }
+
+    Database db = connectMySQL(
+        string(config["DB_HOST"]),
+        integer(config["DB_PORT"]),
+        string(config["DB_NAME"]),
+        string(config["DB_USER"]),
+        string(config["DB_PASSWORD"])
+    );
+}
+```
+
+## Regular expressions — `Lib.Regex`
+
+`Lib.Regex` uses the PCRE2 8-bit engine and supports PCRE2 pattern syntax,
+including lookarounds, backreferences, named captures, and Unicode properties.
+Install the PCRE2 development package to compile programs that import it
+(`brew install pcre2` on macOS, or `libpcre2-dev` on Debian-based Linux).
+The package must include the static `libpcre2-8.a` archive. `oc` links that
+archive into the executable, so PCRE2 does not need to be installed on the
+machine running the program. When compiling emitted C++ yourself, pass the
+archive path to the linker.
+See the runnable [regex example](../examples/regex.o).
+
+| Function | Description |
+| --- | --- |
+| `regexMatch(pattern, subject) : boolean` | True only if the pattern matches the entire subject. |
+| `regexSearch(pattern, subject) : array` | First match record, or an empty array when there is no match. |
+| `regexFindAll(pattern, subject) : array` | Array of non-overlapping match records. |
+| `regexReplace(pattern, subject, replacement) : string` | Replace all matches. |
+| `regexReplaceFirst(pattern, subject, replacement) : string` | Replace only the first match. |
+| `regexSplit(pattern, subject) : array` | Split the subject at matches; delimiters are omitted. |
+| `regexEscape(literal) : string` | Quote a literal for use as a pattern fragment outside a character class. |
+
+Each operation except `regexEscape` also has a `WithOptions` variant which
+takes an options string as its final argument—for example,
+`regexSearchWithOptions(pattern, subject, "im")`.
+
+| Option | Meaning |
+| --- | --- |
+| `i` | Case-insensitive matching. |
+| `m` | `^` and `$` match line boundaries. |
+| `s` | `.` matches newline characters. |
+| `x` | Extended pattern mode; unescaped whitespace and `#` comments are ignored. |
+| `U` | Un-greedy quantifiers by default. |
+| `u` | Enable UTF-8 validation and Unicode character properties. Without it, matching is byte-oriented. |
+| `A` | Anchor the pattern at the start of the subject. |
+| `D` | Make `$` match only at the end of the subject. |
+| `J` | Allow duplicate named capture groups. |
+
+Match records are arrays with numeric entries `[text, start, end, captures]`
+and named entries `["text"]`, `["start"]`, `["end"]`, and `["captures"]`.
+`start` and `end` are zero-based byte offsets, with `end` exclusive. Captures
+are zero-based by group number (group 1 is `captures[0]`) and can also be
+looked up by name, such as `captures["user"]`. An unmatched optional group is
+`null`. Replacement strings support PCRE2 capture references such as `$1` and
+`${user}`.
+
+Invalid patterns, unknown options, and match-limit errors raise runtime errors.
+Matching is limited to 1,000,000 PCRE2 match operations and recursion depth
+1,000 per operation. A search with no match returns `[]`; `regexFindAll`
+returns `[]` when there are no matches.
+
+```o
+use Lib.Regex;
+
+function main() {
+    set email = regexSearch(
+        "(?<user>[a-z0-9._%+-]+)@(?<host>[a-z0-9.-]+)",
+        "Contact: o@example.com"
+    );
+    print email["captures"]["user"];
+    print email["captures"]["host"];
+    print regexReplace("[0-9]+", "order 42", "#$0");
+}
+```
+
 ## HTTP — `Lib.Http`
 
 The client uses libcurl and the server uses POSIX sockets. Compiling a program

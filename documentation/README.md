@@ -14,8 +14,8 @@ promise of future compatibility.
    comments, and `config.json` resolution.
 3. [Compiler and execution](compiler.md): building, CLI options, imports,
    entry points, generated C++, and diagnostics.
-4. [Standard library](standard-library.md): JSON, HTTP, files, math, database,
-   and the built-in `Date` type.
+4. [Standard library](standard-library.md): JSON, environment config, regex,
+   HTTP, files, math, database, and the built-in `Date` type.
 
 The original design notes are in [LANGUAGE_SPECIFICATION.md](../LANGUAGE_SPECIFICATION.md).
 The [project README](../README.md) contains the quick start. Compiler

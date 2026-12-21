@@ -1,6 +1,8 @@
 #include "codegen.hpp"
+#include "env_runtime.hpp"
 #include "http_runtime.hpp"
 #include "json_runtime.hpp"
+#include "regex_runtime.hpp"
 
 #include <sstream>
 #include <stdexcept>
@@ -265,6 +267,12 @@ std::string CodeGenerator::inferExprType(
             if (fnVar->name == "o_http_accept" || fnVar->name == "o_http_request") return "OArrayPtr";
             if (fnVar->name == "o_http_close" || fnVar->name == "o_http_respond") return "void";
             if (fnVar->name == "o_json_parse") return "OVal";
+            if (fnVar->name == "o_regex_test") return "bool";
+            if (fnVar->name == "o_regex_search" || fnVar->name == "o_regex_find_all" ||
+                fnVar->name == "o_regex_split") return "OArrayPtr";
+            if (fnVar->name == "o_regex_replace" || fnVar->name == "o_regex_escape")
+                return "std::string";
+            if (fnVar->name == "o_env_load") return "OArrayPtr";
             if (fnVar->name == "o_file_read") return "std::string";
             if (fnVar->name == "o_math_sqrt" || fnVar->name == "o_math_pow" ||
                 fnVar->name == "o_math_sin" || fnVar->name == "o_math_cos" ||
@@ -364,7 +372,8 @@ std::string CodeGenerator::inferBlockReturnType(
     return "void";
 }
 
-void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool withHttp, bool withJson) const {
+void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool withHttp,
+                                 bool withJson, bool withRegex, bool withEnv) const {
     out << "#include <algorithm>\n"
         << "#include <cctype>\n"
         << "#include <chrono>\n"
@@ -388,6 +397,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "#include <vector>\n\n";
 
     if (withHttp) out << HTTP_HEADERS;
+    if (withRegex) out << REGEX_HEADERS;
     if (withDb) {
         out << "#ifdef O_HAS_SQLITE\n"
             << "#include <sqlite3.h>\n"
@@ -1199,6 +1209,8 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
 
     if (withHttp) out << HTTP_RUNTIME;
     if (withJson) out << JSON_RUNTIME;
+    if (withRegex) out << REGEX_RUNTIME;
+    if (withEnv) out << ENV_RUNTIME;
     out << "} // namespace\n\n";
 }
 
@@ -1798,7 +1810,9 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
                 fnVar->name.rfind("o_math_", 0) == 0 ||
                 fnVar->name.rfind("o_file_", 0) == 0 ||
                 fnVar->name.rfind("o_http_", 0) == 0 ||
-                fnVar->name.rfind("o_json_", 0) == 0) {
+                fnVar->name.rfind("o_json_", 0) == 0 ||
+                fnVar->name.rfind("o_regex_", 0) == 0 ||
+                fnVar->name.rfind("o_env_", 0) == 0) {
                 ss << fnVar->name;
             } else if (!currentClass_.empty() && currentClassMethods_.count(fnVar->name)) {
                 ss << fnVar->name;
@@ -1999,7 +2013,9 @@ std::string CodeGenerator::generate(const Program& program) {
     bool withDb = classes_.count("Database") > 0;
     bool withHttp = classes_.count("Lib.Http.HttpServer") > 0;
     bool withJson = fnCppNames_.count("Lib.Json.parseJson") > 0;
-    emitPreamble(out, withDb, withHttp, withJson);
+    bool withRegex = fnCppNames_.count("Lib.Regex.regexMatch") > 0;
+    bool withEnv = fnCppNames_.count("Lib.Env.loadEnv") > 0;
+    emitPreamble(out, withDb, withHttp, withJson, withRegex, withEnv);
     emitClassForwardDecls(out, program);
 
     for (const auto& fn : program.functions) {

@@ -43,9 +43,11 @@ CXX=g++ ./bin/oc program.o -o program
 ```
 
 The emitted C++ must be compiled and linked with the native libraries used by
-the program. In particular, `Lib.Http` requires libcurl (`-lcurl`); database
-support may require SQLite, MySQL, or PostgreSQL libraries. `oc` selects
-available database build flags when compiling directly. See
+the program. In particular, `Lib.Http` requires libcurl (`-lcurl`) and
+`Lib.Regex` requires the PCRE2 static archive (`libpcre2-8.a`); database
+support may require SQLite, MySQL, or PostgreSQL libraries. `oc` statically
+links PCRE2 when compiling directly. When compiling emitted C++ yourself,
+provide the archive path to the linker. See
 [standard-library.md](standard-library.md).
 
 ## Configuration and imports

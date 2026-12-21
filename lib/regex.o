@@ -1,0 +1,61 @@
+/*
+ * O Standard Regular Expression Library
+ *
+ * Usage: use Lib.Regex;
+ */
+
+namespace Lib.Regex;
+
+function regexMatch(string pattern, string subject) : boolean {
+    return regexMatchWithOptions(pattern, subject, "");
+}
+
+function regexMatchWithOptions(string pattern, string subject, string options) : boolean {
+    return o_regex_test(pattern, subject, options);
+}
+
+function regexSearch(string pattern, string subject) : array {
+    return regexSearchWithOptions(pattern, subject, "");
+}
+
+function regexSearchWithOptions(string pattern, string subject, string options) : array {
+    return o_regex_search(pattern, subject, options);
+}
+
+function regexFindAll(string pattern, string subject) : array {
+    return regexFindAllWithOptions(pattern, subject, "");
+}
+
+function regexFindAllWithOptions(string pattern, string subject, string options) : array {
+    return o_regex_find_all(pattern, subject, options);
+}
+
+function regexReplace(string pattern, string subject, string replacement) : string {
+    return regexReplaceWithOptions(pattern, subject, replacement, "");
+}
+
+function regexReplaceWithOptions(string pattern, string subject, string replacement,
+                                 string options) : string {
+    return o_regex_replace(pattern, subject, replacement, options, true);
+}
+
+function regexReplaceFirst(string pattern, string subject, string replacement) : string {
+    return regexReplaceFirstWithOptions(pattern, subject, replacement, "");
+}
+
+function regexReplaceFirstWithOptions(string pattern, string subject, string replacement,
+                                      string options) : string {
+    return o_regex_replace(pattern, subject, replacement, options, false);
+}
+
+function regexSplit(string pattern, string subject) : array {
+    return regexSplitWithOptions(pattern, subject, "");
+}
+
+function regexSplitWithOptions(string pattern, string subject, string options) : array {
+    return o_regex_split(pattern, subject, options);
+}
+
+function regexEscape(string literal) : string {
+    return o_regex_escape(literal);
+}

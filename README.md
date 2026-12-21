@@ -9,6 +9,7 @@ For the language reference and guides, see [documentation](./documentation/READM
 - A C++17 compiler (`clang++` or `g++`)
 - `make`
 - For programs importing `Lib.Http`: libcurl headers and library, and POSIX sockets
+- For programs importing `Lib.Regex`: PCRE2 8-bit headers and static archive (`libpcre2-8.a`)
 - For the end-to-end tests: the `curl` command
 
 ## Building the Compiler
@@ -196,6 +197,24 @@ Import `Lib.Math` (`lib/math.o`) for standard math constants and functions:
 - Rounding: `floor(x)`, `ceil(x)`, `round(x)`
 - Powers & trig: `sqrt(x)`, `pow(base, exp)`, `sin(x)`, `cos(x)`, `tan(x)`, `log(x)`, `exp(x)`
 - Integer helpers: `factorial(n)`, `isEven(n)`, `isOdd(n)`, `gcd(a, b)`, `lcm(a, b)`
+
+## Regular Expression Standard Library (`lib/regex.o`)
+
+Import `Lib.Regex` for PCRE2 regular-expression matching, captures, replacement,
+splitting, and literal escaping. Programs using it require PCRE2 headers and
+the static archive; `oc` links PCRE2 into the executable, so it is not needed
+on the machine running that program. On macOS, install it with `brew install pcre2`.
+When compiling `--emit-cpp` output yourself, link it with the
+`libpcre2-8.a` archive.
+See the [standard library guide](./documentation/standard-library.md#regular-expressions--libregex)
+for the API and supported options.
+
+## Environment Configuration Standard Library (`lib/env.o`)
+
+Import `Lib.Env` and call `loadEnv(".env")` to read key/value pairs into an
+O array without changing the process environment. See the [standard library
+guide](./documentation/standard-library.md#environment-configuration--libenv)
+for the file format and database configuration example.
 
 ## HTTP Standard Library (`lib/http.o`)
 

@@ -40,7 +40,8 @@ private:
     std::string inferBlockReturnType(const BlockStmt* block,
                                      const std::unordered_map<std::string, std::string>& env) const;
 
-    void emitPreamble(std::ostringstream& out, bool withDb, bool withHttp, bool withJson) const;
+    void emitPreamble(std::ostringstream& out, bool withDb, bool withHttp,
+                      bool withJson, bool withRegex, bool withEnv) const;
     void emitClassForwardDecls(std::ostringstream& out, const Program& program) const;
     void emitClass(std::ostringstream& out, const ClassDecl& cls);
     void emitFunctionDecl(std::ostringstream& out, const FunctionDecl& fn) const;

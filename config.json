@@ -1,4 +1,9 @@
 {
+    "metadata": {
+        "author": "Aaron Mangan",
+        "version": "alpha",
+        "date": "2026-12-17"
+    },
     "keywords": {
         "set": [
             "let", "define", "def"
@@ -35,6 +40,8 @@
         "++": ["increment"],
         "--": ["decrement"],
         "=": ["equals", "equal", "as"],
+        "&&": ["and"],
+        "||": ["or"],
         ".": ["->"]
     },
     "comparison": {
@@ -49,9 +56,9 @@
 
     },
     "conditionals": {
-        "if": ["where"],
+        "if": ["where", "when"],
         "else": ["otherwise"],
-        "!": ["not "]
+        "!": ["not"]
     },
     "comments": {
         "line": "//",
@@ -59,5 +66,8 @@
             "open": "/*",
             "close": "*/"
         }
+    },
+    "settings": {
+        "": ""
     }
 }

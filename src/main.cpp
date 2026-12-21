@@ -284,6 +284,10 @@ int main(int argc, char** argv) {
                                     [](const o::ClassDecl& cls) {
                                         return cls.ns == "Lib.Http" && cls.name == "HttpServer";
                                     });
+        bool withRegex = std::any_of(program.functions.begin(), program.functions.end(),
+                                     [](const o::FunctionDecl& fn) {
+                                         return fn.ns == "Lib.Regex";
+                                     });
 
         o::CodeGenerator codegen;
         std::string cppCode = codegen.generate(program);
@@ -320,6 +324,62 @@ int main(int argc, char** argv) {
         std::string extraFlags;
         if (withHttp) {
             extraFlags += " -lcurl";
+        }
+        if (withRegex) {
+            std::vector<fs::path> pcre2Headers = {
+                "/opt/homebrew/opt/pcre2/include/pcre2.h",
+                "/usr/local/opt/pcre2/include/pcre2.h",
+                "/opt/homebrew/include/pcre2.h",
+                "/usr/local/include/pcre2.h",
+                "/usr/include/pcre2.h",
+                "/home/linuxbrew/.linuxbrew/opt/pcre2/include/pcre2.h",
+                "/home/linuxbrew/.linuxbrew/include/pcre2.h"
+            };
+            fs::path pcre2Header;
+            for (const auto& candidate : pcre2Headers) {
+                if (fs::exists(candidate)) {
+                    pcre2Header = candidate;
+                    break;
+                }
+            }
+            if (pcre2Header.empty()) {
+                throw std::runtime_error(
+                    "Lib.Regex requires the PCRE2 development headers (pcre2.h)");
+            }
+
+            fs::path pcre2Prefix = pcre2Header.parent_path().parent_path();
+            std::vector<fs::path> pcre2Archives = {
+                pcre2Prefix / "lib/libpcre2-8.a",
+                pcre2Prefix / "lib64/libpcre2-8.a",
+                "/opt/homebrew/opt/pcre2/lib/libpcre2-8.a",
+                "/usr/local/opt/pcre2/lib/libpcre2-8.a",
+                "/opt/homebrew/lib/libpcre2-8.a",
+                "/usr/local/lib/libpcre2-8.a",
+                "/usr/lib/libpcre2-8.a",
+                "/usr/lib64/libpcre2-8.a",
+                "/usr/lib/x86_64-linux-gnu/libpcre2-8.a",
+                "/usr/lib/aarch64-linux-gnu/libpcre2-8.a",
+                "/usr/lib/arm-linux-gnueabihf/libpcre2-8.a",
+                "/usr/lib/riscv64-linux-gnu/libpcre2-8.a"
+            };
+            fs::path pcre2Archive;
+            for (const auto& candidate : pcre2Archives) {
+                if (fs::exists(candidate)) {
+                    pcre2Archive = candidate;
+                    break;
+                }
+            }
+            if (!pcre2Archive.empty()) {
+                extraFlags += " " + shellQuote(pcre2Archive.string());
+            } else {
+#if defined(__APPLE__)
+                throw std::runtime_error(
+                    "Lib.Regex requires the static PCRE2 archive libpcre2-8.a");
+#else
+                extraFlags += " -Wl,-Bstatic -lpcre2-8 -Wl,-Bdynamic";
+#endif
+            }
+            extraFlags += " -I" + shellQuote(pcre2Header.parent_path().string());
         }
         if (cppCode.find("o_db_connect") != std::string::npos) {
             extraFlags += " -DO_HAS_SQLITE -lsqlite3";

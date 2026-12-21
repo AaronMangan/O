@@ -1,0 +1,21 @@
+/*
+ * Demonstrates matching an email address and reading named capture groups.
+ */
+
+use Lib.Regex;
+
+function main() {
+    string message = "Contact: regex@example.com";
+    array match = regexSearch(
+        "(?<user>[a-z0-9._%+-]+)@(?<domain>[a-z0-9.-]+)",
+        message
+    );
+
+    if (match["text"] is not null) {
+        print match["text"];
+        print match["captures"]["user"];
+        print match["captures"]["domain"];
+    }
+
+    print regexReplace("[0-9]+", "Order 42", "#$0");
+}
