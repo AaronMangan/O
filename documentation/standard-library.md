@@ -291,9 +291,12 @@ function main() {
 | `factorial(n)` | Recursive integer factorial; returns 1 for `n <= 1`. |
 | `isEven(n)`, `isOdd(n)` | Integer parity predicates. |
 | `gcd(a,b)`, `lcm(a,b)` | Integer greatest common divisor and least common multiple. |
+| `random(min, max = 100000)` | Pseudorandom integer between `min` and `max`, inclusive. |
 
 These are ordinary O functions backed in part by C++ math routines. They do
-not add checked arithmetic or comprehensive domain validation.
+not add checked arithmetic or comprehensive domain validation. `random`
+raises a runtime error if `min > max` and is not suitable for security-sensitive
+randomness.
 
 ```o
 use Lib.Math;

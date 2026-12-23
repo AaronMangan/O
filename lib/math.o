@@ -142,3 +142,7 @@ function lcm(integer a, integer b) : integer {
     }
     return absInt((a / gcd(a, b)) * b);
 }
+
+function random(integer min, integer max = 100000) : integer {
+    return o_math_random(min, max);
+}

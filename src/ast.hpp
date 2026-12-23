@@ -199,6 +199,7 @@ enum class AccessModifier {
 struct Param {
     std::string typeName;
     std::string name;
+    ExprPtr defaultValue;
 };
 
 struct FunctionDecl {

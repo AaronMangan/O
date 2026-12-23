@@ -311,8 +311,12 @@ when inference is ambiguous. `return;` returns no value; a function with no
 value return is inferred as void. An untyped parameter is treated as a string.
 Functions with `object` parameters are emitted as C++ templates.
 
-Function and method parameters are positional. There is no documented support
-for default arguments, named arguments, overloads, or first-class functions.
+Function and method parameters are positional. Trailing parameters may have
+literal defaults, for example `function sum(integer x, integer y = 1)`.
+Defaults support numbers, booleans, strings, and `null` for nullable
+parameters; object-template parameters cannot have defaults. A required
+parameter cannot follow one with a default. Named arguments, overloads, and
+first-class functions are not supported.
 Only one command-line string argument is generally supported by `main`; see
 [compiler.md](compiler.md#entry-point-and-arguments).
 

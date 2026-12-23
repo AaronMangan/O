@@ -220,23 +220,46 @@ FunctionDecl Parser::parseFunction(AccessModifier access) {
 
     expect(TokenType::LPAREN, "Expected '(' after function name");
     if (!check(TokenType::RPAREN)) {
+        bool hasDefault = false;
         do {
+            Param param;
             if (isBuiltinTypeToken(peek().type)) {
-                std::string tName = parseTypeName();
+                param.typeName = parseTypeName();
                 const Token& pName = expect(TokenType::IDENT, "Expected parameter name after type");
-                fn.params.push_back(Param{tName, pName.lexeme});
+                param.name = pName.lexeme;
             } else {
                 const Token& first = expect(TokenType::IDENT, "Expected parameter type or name");
                 if (match(TokenType::OP_QUESTION)) {
                     const Token& pName = expect(TokenType::IDENT, "Expected parameter name after type");
-                    fn.params.push_back(Param{first.lexeme + "?", pName.lexeme});
+                    param.typeName = first.lexeme + "?";
+                    param.name = pName.lexeme;
                 } else if (check(TokenType::IDENT)) {
                     const Token& second = advance();
-                    fn.params.push_back(Param{first.lexeme, second.lexeme});
+                    param.typeName = first.lexeme;
+                    param.name = second.lexeme;
                 } else {
-                    fn.params.push_back(Param{"", first.lexeme});
+                    param.name = first.lexeme;
                 }
             }
+            if (match(TokenType::OP_ASSIGN)) {
+                param.defaultValue = parseExpression();
+                const Expr* value = param.defaultValue.get();
+                bool literal = dynamic_cast<const IntLitExpr*>(value) ||
+                               dynamic_cast<const FloatLitExpr*>(value) ||
+                               dynamic_cast<const BoolLitExpr*>(value) ||
+                               dynamic_cast<const StringLitExpr*>(value) ||
+                               dynamic_cast<const NullLitExpr*>(value);
+                if (auto* unary = dynamic_cast<const UnaryExpr*>(value)) {
+                    literal = unary->op == TokenType::OP_MINUS &&
+                              (dynamic_cast<const IntLitExpr*>(unary->operand.get()) ||
+                               dynamic_cast<const FloatLitExpr*>(unary->operand.get()));
+                }
+                if (!literal) error(previous(), "Default parameter value must be a literal");
+                hasDefault = true;
+            } else if (hasDefault) {
+                error(peek(), "Required parameter cannot follow a default parameter");
+            }
+            fn.params.push_back(std::move(param));
         } while (match(TokenType::COMMA));
     }
     expect(TokenType::RPAREN, "Expected ')' after parameters");

@@ -48,6 +48,7 @@ private:
     void emitClassForwardDecls(std::ostringstream& out, const Program& program) const;
     void emitClass(std::ostringstream& out, const ClassDecl& cls);
     void emitFunctionDecl(std::ostringstream& out, const FunctionDecl& fn) const;
+    std::string emitParamDefault(const Param& param, int line) const;
     void emitFunction(std::ostringstream& out, const FunctionDecl& fn);
 
     void emitStmt(std::ostringstream& out, const Stmt* stmt, int indent,

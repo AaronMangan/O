@@ -11,6 +11,9 @@
     "onLanguage:o"
   ],
   "main": "./extension.js",
+  "scripts": {
+    "test": "node tests/tokenizer.test.js"
+  },
   "categories": [
     "Programming Languages"
   ],

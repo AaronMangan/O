@@ -6,6 +6,7 @@
 #include "regex_runtime.hpp"
 
 #include <sstream>
+#include <iomanip>
 #include <stdexcept>
 
 namespace o {
@@ -257,6 +258,7 @@ std::string CodeGenerator::inferExprType(
                 fnVar->name == "o_db_last_insert_id" ||
                 fnVar->name == "o_math_floor" || fnVar->name == "o_math_ceil" ||
                 fnVar->name == "o_math_round" || fnVar->name == "o_math_mod" ||
+                fnVar->name == "o_math_random" ||
                 fnVar->name == "o_file_size" || fnVar->name == "o_http_listen" ||
                 fnVar->name == "o_http_port") {
                 return "long long";
@@ -450,6 +452,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "#include <locale>\n"
         << "#include <memory>\n"
         << "#include <optional>\n"
+        << "#include <random>\n"
         << "#include <regex>\n"
         << "#include <sstream>\n"
         << "#include <stdexcept>\n"
@@ -840,6 +843,11 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "inline double o_math_log(double x) { return std::log(x); }\n"
         << "inline double o_math_exp(double x) { return std::exp(x); }\n"
         << "inline long long o_math_mod(long long a, long long b) { return b == 0 ? 0LL : (a % b); }\n\n"
+        << "inline long long o_math_random(long long min, long long max) {\n"
+        << "    if (min > max) throw std::invalid_argument(\"random: min must not exceed max\");\n"
+        << "    static thread_local std::mt19937_64 engine(std::random_device{}());\n"
+        << "    return std::uniform_int_distribution<long long>(min, max)(engine);\n"
+        << "}\n\n"
         << "struct OVal {\n"
         << "    OValue v;\n"
         << "    OVal(OValue val) : v(std::move(val)) {}\n"
@@ -1307,6 +1315,42 @@ void CodeGenerator::emitClassForwardDecls(std::ostringstream& out, const Program
     if (!program.classes.empty()) out << "\n";
 }
 
+std::string CodeGenerator::emitParamDefault(const Param& param, int line) const {
+    if (!param.defaultValue) return "";
+    std::string type = param.typeName.empty() ? "string" : resolveType(param.typeName);
+    if (type == "object")
+        throw std::runtime_error("Default values are not supported for object parameters at line " +
+                                 std::to_string(line));
+    const Expr* value = param.defaultValue.get();
+    if (dynamic_cast<const NullLitExpr*>(value)) {
+        std::string cppType = mapTypeChecked(type, line);
+        if (cppType.rfind("std::optional<", 0) == 0) return " = std::nullopt";
+        if (cppType == "OArrayPtr" || cppType.rfind("std::shared_ptr<", 0) == 0) return " = nullptr";
+        throw std::runtime_error("Null default requires a nullable parameter at line " +
+                                 std::to_string(line));
+    }
+    checkAssignable(type, inferOType(value, {}), line, "default for parameter '" + param.name + "'");
+    std::string prefix;
+    if (auto* unary = dynamic_cast<const UnaryExpr*>(value)) {
+        prefix = "-";
+        value = unary->operand.get();
+    }
+    if (auto* integer = dynamic_cast<const IntLitExpr*>(value))
+        return " = " + prefix + std::to_string(integer->value) + "LL";
+    if (auto* number = dynamic_cast<const FloatLitExpr*>(value)) {
+        std::ostringstream stream;
+        stream << std::setprecision(17) << number->value;
+        std::string result = stream.str();
+        if (result.find_first_of(".eE") == std::string::npos) result += ".0";
+        return " = " + prefix + result;
+    }
+    if (auto* boolean = dynamic_cast<const BoolLitExpr*>(value))
+        return boolean->value ? " = true" : " = false";
+    if (auto* string = dynamic_cast<const StringLitExpr*>(value))
+        return " = std::string(\"" + escapeCppString(string->value) + "\")";
+    throw std::runtime_error("Unsupported default parameter value at line " + std::to_string(line));
+}
+
 void CodeGenerator::emitFunctionDecl(std::ostringstream& out, const FunctionDecl& fn) const {
     std::string key = fn.ns.empty() ? fn.name : (fn.ns + "." + fn.name);
     std::string retType = fnReturnTypes_.at(key);
@@ -1333,7 +1377,7 @@ void CodeGenerator::emitFunctionDecl(std::ostringstream& out, const FunctionDecl
         } else {
             pt = fn.params[i].typeName.empty() ? "std::string" : mapType(fn.params[i].typeName);
         }
-        out << pt << " " << fn.params[i].name;
+        out << pt << " " << fn.params[i].name << emitParamDefault(fn.params[i], fn.line);
     }
     out << ");\n";
 }
@@ -1453,7 +1497,7 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
         }
     }
     if (ctor) {
-        if (!ctor->params.empty()) {
+        if (!ctor->params.empty() && !ctor->params.front().defaultValue) {
             out << "public:\n    " << cppCls << "() = default;\n";
         }
         out << accessLabel(ctor->access);
@@ -1463,7 +1507,7 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
             if (i > 0) out << ", ";
             std::string pt = ctor->params[i].typeName.empty() ? "std::string" : mapType(ctor->params[i].typeName);
             ctorEnv[ctor->params[i].name] = pt;
-            out << pt << " " << ctor->params[i].name;
+            out << pt << " " << ctor->params[i].name << emitParamDefault(ctor->params[i], ctor->line);
         }
         out << ") {\n";
         for (const auto& s : ctor->body->statements) {
@@ -1491,7 +1535,7 @@ void CodeGenerator::emitClass(std::ostringstream& out, const ClassDecl& cls) {
         for (size_t i = 0; i < m.params.size(); ++i) {
             if (i > 0) out << ", ";
             std::string pt = m.params[i].typeName.empty() ? "std::string" : mapType(m.params[i].typeName);
-            out << pt << " " << m.params[i].name;
+            out << pt << " " << m.params[i].name << emitParamDefault(m.params[i], m.line);
         }
         out << ") " << (ancestorMethods.count(m.name) ? "override " : "") << "{\n";
         currentReturnOType_ = m.returnType;

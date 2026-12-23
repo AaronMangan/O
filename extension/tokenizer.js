@@ -26,13 +26,18 @@ const CANONICAL_STYLES = {
   default: { tokenType: 'keyword', tokenModifiers: [] },
   return: { tokenType: 'keyword', tokenModifiers: [] },
   include: { tokenType: 'keyword', tokenModifiers: [] },
+  namespace: { tokenType: 'keyword', tokenModifiers: [] },
+  use: { tokenType: 'keyword', tokenModifiers: [] },
 
   // Declaration keywords
   set: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
+  type: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   function: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   class: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
+  extends: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   new: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   public: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
+  protected: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   private: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
 
   // Built-in functions / statements
@@ -80,6 +85,12 @@ const CANONICAL_STYLES = {
   'is not null': { tokenType: 'operator', tokenModifiers: [] },
   '.': { tokenType: 'operator', tokenModifiers: [] },
 };
+
+const BUILTIN_FUNCTIONS = new Set(['inArray', 'mergeArrays', 'splitArray', 'toJson']);
+const FIXED_SYMBOLS = [
+  '===', '!==', '=>', '==', '!=', '<=', '>=', '++', '--',
+  '+=', '-=', '*=', '/=', '&&', '||', '??', '?', ':',
+];
 
 function normalizePhrase(raw) {
   return String(raw).trim().replace(/\s+/g, ' ');
@@ -141,6 +152,14 @@ function createDefaultConfig() {
     },
     registerAlias,
     finalize() {
+      for (const symbol of FIXED_SYMBOLS) {
+        if (symbol.length === 1 && this.symbolAliases.has(symbol)) continue;
+        this.symbolAliases.set(symbol, {
+          canonical: symbol,
+          tokenType: 'operator',
+          tokenModifiers: [],
+        });
+      }
       this.symbolList = Array.from(this.symbolAliases.keys()).sort(
         (a, b) => b.length - a.length
       );
@@ -253,6 +272,7 @@ function tokenizeDocument(text, config) {
   let pausedStringQuote = null;
   let interpBraceDepth = 0;
   let prevCanonical = null;
+  let pendingFunctionName = false;
 
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const rawLine = lines[lineIdx];
@@ -426,6 +446,7 @@ function tokenizeDocument(text, config) {
               tokenModifiers: entry.tokenModifiers,
             });
             prevCanonical = entry.canonical;
+            if (entry.canonical === 'function') pendingFunctionName = true;
             i = last.end;
             matched = true;
             break;
@@ -434,13 +455,26 @@ function tokenizeDocument(text, config) {
 
         if (!matched) {
           const first = words[0];
-          if (prevCanonical === 'function') {
+          const isCall = /^\s*\(/.test(line.slice(first.end));
+          const isDeclaration = pendingFunctionName &&
+            (isCall || /^\s*$/.test(line.slice(first.end)));
+          if (isDeclaration) {
             tokens.push({
               line: lineIdx,
               start: first.start,
               length: first.end - first.start,
               tokenType: 'function',
               tokenModifiers: ['declaration'],
+            });
+            pendingFunctionName = false;
+          } else if (isCall && prevCanonical !== '.' &&
+                     BUILTIN_FUNCTIONS.has(first.text)) {
+            tokens.push({
+              line: lineIdx,
+              start: first.start,
+              length: first.end - first.start,
+              tokenType: 'function',
+              tokenModifiers: ['defaultLibrary'],
             });
           } else if (prevCanonical === 'class') {
             tokens.push({
@@ -484,6 +518,9 @@ function tokenizeDocument(text, config) {
       }
       if (matchedSymbol) continue;
 
+      if (ch === '(' || ch === ';' || ch === '{' || ch === '}') {
+        pendingFunctionName = false;
+      }
       prevCanonical = null;
       i++;
     }

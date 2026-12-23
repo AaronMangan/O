@@ -207,6 +207,7 @@ Import `Lib.Math` (`lib/math.o`) for standard math constants and functions:
 - Rounding: `floor(x)`, `ceil(x)`, `round(x)`
 - Powers & trig: `sqrt(x)`, `pow(base, exp)`, `sin(x)`, `cos(x)`, `tan(x)`, `log(x)`, `exp(x)`
 - Integer helpers: `factorial(n)`, `isEven(n)`, `isOdd(n)`, `gcd(a, b)`, `lcm(a, b)`
+- Random integers: `random(min, max)` (inclusive; `max` defaults to 100000)
 
 ## Regular Expression Standard Library (`lib/regex.o`)
 

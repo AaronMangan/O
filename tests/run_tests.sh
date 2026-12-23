@@ -810,6 +810,7 @@ EOF
 out_math="$("$TMP_DIR/math_test")"
 expected_math=$'4.5\n9\n1.2\n3.5\n10\n2\n4\n256\n3\n4\n4\ntrue\ntrue\n6\n36\n120'
 assert_eq "$expected_math" "$out_math" "math standard library (lib/math.o)"
+bash ./tests/run_math_tests.sh
 
 # 26. Test File Handling Standard Library (lib/file.o)
 cat > "$TMP_DIR/file_test.o" <<EOF
