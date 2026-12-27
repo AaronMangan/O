@@ -87,7 +87,7 @@ CXX=g++ ./bin/oc examples/basic.o -o basic
 See [config.json](./config.json) and [LANGUAGE_SPECIFICATION.md](./LANGUAGE_SPECIFICATION.md) for the full syntax and supported aliases. `config.json` supports custom aliases across:
 
 - `keywords` (`set`, `function`, `while`, `print`, etc.)
-- `operators` (`+`, `-`, `*`, `/`, `++`, `--`, `=`)
+- `operators` (`+`, `-`, `*`, `/`, `++`, `--`, `+=`, `-=`, `=`)
 - `comparison` (`==`, `!=`, `===`, `!==`)
 - `conditionals` (`if`, `else`, `!`)
 - `comments` (`line`, `block.open`, `block.close`)
@@ -323,6 +323,28 @@ array results = data["results"];
 foreach (results as item) {
     print string(item["name"]);
 }
+```
+
+`jsonToAssociatedArray(source, key)` converts a JSON array of objects into a
+keyed array. The key may be a direct field or a dotted path:
+
+```o
+array abilities = jsonToAssociatedArray(
+    '[{"ability":{"name":"trace"}},{"ability":{"name":"download"}}]',
+    "ability.name");
+print string(abilities["trace"]["ability"]["name"]);
+print string(abilities["download"]["ability"]["name"]);
+```
+
+`associateArray(array, key)` provides the same conversion for an already parsed
+array. Missing or duplicate association keys are runtime errors.
+
+PHP-style JSON APIs are also available:
+
+```o
+use Lib.Json;
+set data = jsonDecode('{"name":"Pikachu","types":["electric"]}');
+print jsonEncode(data);
 ```
 
 The root container counts as level 1. Objects and arrays through level 52 are

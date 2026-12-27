@@ -30,6 +30,8 @@
     '  protected function string? render(integer count = 1) {',
     '    match (count) { 1 => toJson(mergeArrays([], [])), default => {} }',
     '    foreach (items as key => value) { count += 1; }',
+    '    count -= 1; count increase by 2; count decrease by 1;',
+    '    print count(items); print items.count();',
     '    return count > 0 ? splitArray(items, count) : inArray(count, items);',
     '  }',
     '}',
@@ -44,7 +46,7 @@
   for (const keyword of ['namespace', 'use', 'type', 'extends', 'protected', 'match', 'default']) {
     expect(has(result, keyword, 'keyword'), `Missing keyword ${keyword}`);
   }
-  for (const name of ['inArray', 'mergeArrays', 'splitArray', 'toJson']) {
+  for (const name of ['count', 'inArray', 'mergeArrays', 'splitArray', 'toJson']) {
     expect(has(result, name, 'function', 'defaultLibrary'), `Missing built-in call ${name}`);
   }
   expect(has(result, 'render', 'function', 'declaration'), 'Typed function declaration missing');
@@ -55,9 +57,16 @@
     token.modifiers.includes('defaultLibrary')).length === 1,
   'Method calls and declarations must not be marked as built-ins');
   expect(result.filter((token) => token.text === '=>').length === 3, 'Match or foreach arrow missing');
-  for (const symbol of ['?', ':', '+=']) {
+  for (const symbol of ['?', ':', '+=', '-=']) {
     expect(has(result, symbol, 'operator'), `Missing operator ${symbol}`);
   }
+  for (const alias of ['increase by', 'decrease by']) {
+    expect(has(tokens(`value ${alias} 1;`, null), alias, 'operator'),
+      `Missing compound assignment alias ${alias}`);
+  }
+  expect(result.filter((token) => token.text === 'count' &&
+    token.modifiers.includes('defaultLibrary')).length === 1,
+  'Array methods must not be marked as built-in functions');
   for (const name of ['inArray', 'mergeArrays']) {
     expect(result.filter((token) => token.text === name &&
       token.modifiers.includes('defaultLibrary')).length === 1,
@@ -75,7 +84,7 @@
       protected: ['guarded'],
       function: ['routine'],
     },
-    operators: { '=>': ['yields'], '+': ['+='] },
+    operators: { '=>': ['yields'], '+': ['+='], '+=': ['grow by'], '-=': ['shrink by'] },
   });
   const aliases = tokens([
     'scope Demo;',
@@ -84,6 +93,7 @@
     'class Child inherits Parent { guarded routine integer run() {} }',
     'choose (1) { 1 yields inArray(1, []), otherwise yields 0 }',
     'value += 1;',
+    'value grow by 2; value shrink by 1;',
   ].join('\n'), config);
   for (const keyword of ['scope', 'import', 'alias', 'inherits', 'guarded', 'routine', 'choose', 'otherwise']) {
     expect(has(aliases, keyword, 'keyword'), `Missing alias ${keyword}`);
@@ -91,12 +101,24 @@
   expect(has(aliases, 'run', 'function', 'declaration'), 'Aliased typed declaration missing');
   expect(has(aliases, 'yields', 'operator'), 'Arrow alias missing');
   expect(has(aliases, '+=', 'operator'), 'Compound operator should be one token');
+  for (const alias of ['grow by', 'shrink by']) {
+    expect(has(aliases, alias, 'operator'), `Missing compound operator alias ${alias}`);
+  }
   const symbolAliases = tokens('? "hello";', JSON.stringify({ keywords: { print: ['?'] } }));
   expect(has(symbolAliases, '?', 'function', 'defaultLibrary'),
     'Single-character keyword aliases must take precedence over punctuation');
   const memberCall = tokens('item->toJson();', JSON.stringify({ operators: { '.': ['->'] } }));
   expect(!has(memberCall, 'toJson', 'function', 'defaultLibrary'),
     'Member calls through aliases must not be marked as built-ins');
+  expect(!has(tokens('items->count();', JSON.stringify({ operators: { '.': ['->'] } })),
+    'count', 'function', 'defaultLibrary'),
+  'Array methods through aliases must not be marked as built-ins');
+  expect(has(tokens('function count() {}', null), 'count', 'function', 'declaration'),
+    'A count function declaration must not be marked as a built-in call');
+  expect(!has(tokens('"count(items)"; // count(items)', null), 'count', 'function', 'defaultLibrary'),
+    'Count in strings and comments must not be marked as a built-in call');
+  expect(has(tokens('print `@{count(items)}`;', null), 'count', 'function', 'defaultLibrary'),
+    'Count in interpolation should be highlighted');
   expect(has(tokens('print `@{toJson(items)}`;', null), 'toJson', 'function', 'defaultLibrary'),
     'Built-in calls in interpolation should be highlighted');
 
@@ -107,6 +129,9 @@
   for (const [symbol, scope] of [
     ['=>', 'keyword.operator.assignment.o'],
     ['+=', 'keyword.operator.assignment.o'],
+    ['-=', 'keyword.operator.assignment.o'],
+    ['increase by', 'keyword.operator.assignment.o'],
+    ['decrease by', 'keyword.operator.assignment.o'],
     ['++', 'keyword.operator.arithmetic.o'],
     ['>=', 'keyword.operator.comparison.o'],
     ['??', 'keyword.operator.ternary.o'],
@@ -124,7 +149,10 @@
   expect(inferred && !inferred[2] && inferred[3] === 'run',
     'Inferred TextMate declaration incorrect');
   const builtins = new RegExp(grammar.repository['builtin-functions'].patterns[0].match);
-  expect(builtins.test('inArray(value, items)') && !builtins.test('object.toJson()'),
+  expect(builtins.test('count(items)') && builtins.test('a>count(items)') &&
+    builtins.test('inArray(value, items)') &&
+    !builtins.test('items.count()') && !builtins.test('items->count()') &&
+    !builtins.test('object.toJson()'),
     'TextMate built-in function scope incorrect');
   const calls = new RegExp(grammar.repository.calls.patterns[0].match);
   expect(calls.test('random(0, 3)') && calls.test('o_math_random(0, 3)'),

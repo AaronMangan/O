@@ -107,7 +107,7 @@ backticks, and `\@`. Interpolation is implemented by
 rewriting expression text rather than parsing the entire O expression grammar;
 complex calls, aliases, and nested indexing may not work. Compute complicated
 values in a variable first. Arrays and class objects are rendered as JSON-like
-text during interpolation.
+text during interpolation; keyed arrays include their keys.
 
 String concatenation uses `+`. When one side is a string, the other is
 converted to text:
@@ -124,6 +124,7 @@ Arrays contain mixed primitive values, nested arrays, and `null`:
 array values = ["one", 2, true];
 values.push("four");
 print values.length();
+print values.count();  // 4
 print values[0];
 values[1] = 20;
 ```
@@ -133,6 +134,9 @@ error. Writing to a nonnegative index beyond the end grows the array, filling
 intermediate positions with `null`; negative numeric indexes are errors.
 Arrays are reference-backed, so assigning one array variable to another
 shares the same underlying array.
+`count()` and `length()` both return the number of array items as an integer.
+They count only the top-level items, including `null` entries; for JSON objects
+represented as arrays, they return the number of keys.
 
 Values returned by array indexing are dynamically boxed. Nested indexing such
 as `rows[0]["name"]` is available. String-key lookups are used for database
@@ -145,6 +149,7 @@ The following built-in functions are available without an import:
 
 | Function | Result |
 | --- | --- |
+| `count(array) : integer` | Counts top-level array items, equivalent to `array.count()`. Rejects null and non-array values. |
 | `inArray(value, array) : boolean` | Tests values using O's `==` comparison; nested arrays compare by identity. |
 | `mergeArrays(first, second) : array` | Returns a new shallow array, appending numeric entries and replacing duplicate string-keyed values with the later value. |
 | `splitArray(array, index) : array` | Returns `[before, after]`, split at the zero-based index. Both parts preserve string keys; numeric entries are reindexed. |
@@ -193,8 +198,12 @@ deep structural equality.
 `=` has a context-dependent meaning: in a declaration or standalone assignment
 it assigns, while inside a comparison expression, for example `if (a = b)`, it
 is treated as equality. Prefer `==` in conditions for clarity. Standalone
-assignments also support `+=`, `-=`, `*=`, and `/=`. The current parser also
-accepts `==` in a standalone assignment position; avoid that ambiguous form.
+assignments also support `+=`, `-=`, `*=`, and `/=`. Numeric `+=` and `-=`
+also have the aliases `increase by` and `decrease by`. They work on variables,
+properties, and existing array items; indexed dynamic values must be numeric.
+An integer target cannot be updated with a float. String `+=` remains
+available for concatenation. The current parser also accepts `==` in a
+standalone assignment position; avoid that ambiguous form.
 
 ## Casts
 
@@ -286,6 +295,21 @@ A match used as a value requires exactly one `default` arm. Each block arm
 must return a value; reaching the end without returning raises a runtime error.
 Branches with different primitive or array types produce a dynamic value.
 The `match`, `default`, and `=>` tokens can be customized in configuration.
+
+### Exceptions
+
+Use `try`, `catch`, `finally`, and `throw` for exception handling. A catch
+parameter is optional; it may include a type or just a name.
+
+```o
+try {
+   throw "Something went wrong";
+} catch (string error) {
+   print error;
+} finally {
+   print "cleanup";
+}
+```
 
 ## Functions
 

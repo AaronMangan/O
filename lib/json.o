@@ -7,3 +7,16 @@ function parseJson(string source) {
 function jsonToArray(string source) : array {
     return o_json_to_array(source);
 }
+
+function jsonToAssociatedArray(string source, string key) : array {
+    array data = o_json_to_array(source);
+    return associateArray(data, key);
+}
+
+function jsonDecode(string source, boolean associative = true) {
+    return o_json_decode(source, associative);
+}
+
+function jsonEncode(object value) : string {
+    return o_json_encode(value);
+}

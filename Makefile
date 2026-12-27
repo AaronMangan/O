@@ -18,3 +18,5 @@ clean:
 
 test: $(TARGET)
 	./tests/run_tests.sh
+	./tests/run_exception_tests.sh
+	bash ./tests/run_json_tests.sh

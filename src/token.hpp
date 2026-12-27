@@ -33,6 +33,10 @@ enum class TokenType {
     KW_PROTECTED,
     KW_PRIVATE,
     KW_EXTENDS,
+    KW_TRY,
+    KW_CATCH,
+    KW_FINALLY,
+    KW_THROW,
 
     // Types
     TYPE_INTEGER,
@@ -128,6 +132,10 @@ inline std::string tokenTypeName(TokenType t) {
         case TokenType::KW_PROTECTED: return "protected";
         case TokenType::KW_PRIVATE: return "private";
         case TokenType::KW_EXTENDS: return "extends";
+        case TokenType::KW_TRY: return "try";
+        case TokenType::KW_CATCH: return "catch";
+        case TokenType::KW_FINALLY: return "finally";
+        case TokenType::KW_THROW: return "throw";
         case TokenType::TYPE_INTEGER: return "integer";
         case TokenType::TYPE_FLOAT: return "float";
         case TokenType::TYPE_STRING: return "string";

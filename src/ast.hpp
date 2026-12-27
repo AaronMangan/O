@@ -188,6 +188,22 @@ struct ForEachStmt : Stmt {
     StmtPtr body;
 };
 
+struct CatchClause {
+    std::string name;
+    std::string typeName;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct TryStmt : Stmt {
+    std::unique_ptr<BlockStmt> tryBody;
+    std::unique_ptr<CatchClause> catchClause;
+    std::unique_ptr<BlockStmt> finallyBody;
+};
+
+struct ThrowStmt : Stmt {
+    ExprPtr value;
+};
+
 // Declarations
 
 enum class AccessModifier {

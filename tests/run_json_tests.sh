@@ -210,3 +210,120 @@ if ! grep -q 'nesting limit exceeded' "$tmp_dir/invalid.out"; then
     exit 1
 fi
 echo "PASS: JSON parsing and invalid input"
+
+cat > "$tmp_dir/associated_json.o" <<'EOF'
+use Lib.Json;
+
+function main() {
+    string source = '[{"slot":1,"ability":{"url":"https://pokeapi.co/api/v2/ability/36/","name":"trace"},"is_hidden":false},{"slot":2,"ability":{"url":"https://pokeapi.co/api/v2/ability/88/","name":"download"},"is_hidden":false},{"slot":3,"ability":{"url":"https://pokeapi.co/api/v2/ability/148/","name":"analytic"},"is_hidden":true}]';
+    array byName = jsonToAssociatedArray(source, "ability.name");
+    print string(byName["trace"]["ability"]["name"]);
+    print integer(byName["download"]["slot"]);
+    print byName["analytic"]["is_hidden"];
+
+    array bySlot = associateArray(jsonToArray(source), "slot");
+    print string(bySlot["1"]["ability"]["name"]);
+    print count(bySlot);
+}
+EOF
+
+./bin/oc "$tmp_dir/associated_json.o" -c config.json -o "$tmp_dir/associated_json"
+associated_actual="$("$tmp_dir/associated_json")"
+associated_expected=$'trace\n2\ntrue\ntrace\n3'
+if [ "$associated_actual" != "$associated_expected" ]; then
+    echo "FAIL [associated JSON]:"
+    diff -u <(printf '%s\n' "$associated_expected") <(printf '%s\n' "$associated_actual") || true
+    exit 1
+fi
+echo "PASS: associated JSON arrays"
+
+cat > "$tmp_dir/associated_invalid.o" <<'EOF'
+use Lib.Json;
+
+function main(string mode) {
+    if (mode == "missing") {
+        print associateArray(jsonToArray('[{"name":"trace"}]'), "ability.name");
+    } else {
+        print associateArray(jsonToArray('[{"name":"a"},{"name":"a"}]'), "name");
+    }
+}
+EOF
+
+./bin/oc "$tmp_dir/associated_invalid.o" -c config.json -o "$tmp_dir/associated_invalid"
+for case in missing duplicate; do
+    if "$tmp_dir/associated_invalid" "$case" >"$tmp_dir/associated_invalid.out" 2>&1; then
+        echo "FAIL [associated JSON invalid]: expected runtime error"
+        exit 1
+    fi
+    if [ "$case" == "missing" ]; then
+        message="Associative array key 'ability.name' is missing or null"
+    else
+        message="Duplicate associative array key 'a'"
+    fi
+    if ! grep -Fq "$message" "$tmp_dir/associated_invalid.out"; then
+        echo "FAIL [associated JSON invalid]: missing diagnostic"
+        cat "$tmp_dir/associated_invalid.out"
+        exit 1
+    fi
+done
+echo "PASS: associated JSON key validation"
+
+cat > "$tmp_dir/php_json.o" <<'EOF'
+use Lib.Json;
+
+function main() {
+    set decoded = jsonDecode('{"name":"Pikachu","types":["electric","psychic"],"id":25}');
+    print string(decoded["name"]);
+    print integer(decoded["id"]);
+    print string(decoded["types"][1]);
+
+    array data = jsonDecode('[{"slot":1,"ability":{"name":"trace"}},{"slot":2,"ability":{"name":"download"}}]');
+    print jsonEncode(data);
+    print jsonEncode(jsonDecode('{"name":"O","nested":[true,null,1.25]}'));
+    print Lib.Json.jsonEncode(Lib.Json.jsonDecode('{"name":"Lib"}'));
+}
+EOF
+
+./bin/oc "$tmp_dir/php_json.o" -c config.json -o "$tmp_dir/php_json"
+php_actual="$("$tmp_dir/php_json")"
+php_expected=$'Pikachu\n25\npsychic\n[{"slot":1,"ability":{"name":"trace"}},{"slot":2,"ability":{"name":"download"}}]\n{"name":"O","nested":[true,null,1.25]}\n{"name":"Lib"}'
+if [ "$php_actual" != "$php_expected" ]; then
+    echo "FAIL [PHP-style JSON]:"
+    diff -u <(printf '%s\n' "$php_expected") <(printf '%s\n' "$php_actual") || true
+    exit 1
+fi
+echo "PASS: PHP-style JSON decode and encode"
+
+cat > "$tmp_dir/json_associative_display.o" <<'EOF'
+use Lib.Json;
+
+function main() {
+    array ability = jsonDecode('{"name":"trace","effect":{"short":"copies ability"},"types":["electric",null],"hidden":false}', true);
+    print ability["name"];
+    print ability["effect"]["short"];
+    foreach (ability as key => value) {
+        print key;
+    }
+    print ability;
+    print `@ability`;
+    set dynamic = jsonDecode('{"nested":{"name":"trace"}}', true);
+    print dynamic;
+    print `@dynamic`;
+    array entries = jsonDecode('[{"name":"trace"},{"name":"download"}]', true);
+    print `@entries`;
+    array emptyObject = jsonDecode("{}", true);
+    print `@emptyObject`;
+    array numbers = [1, 2];
+    print `@numbers`;
+}
+EOF
+
+./bin/oc "$tmp_dir/json_associative_display.o" -c config.json -o "$tmp_dir/json_associative_display"
+display_actual="$("$tmp_dir/json_associative_display")"
+display_expected=$'trace\ncopies ability\nname\neffect\ntypes\nhidden\n{"name":"trace","effect":{"short":"copies ability"},"types":["electric",null],"hidden":false}\n{"name":"trace","effect":{"short":"copies ability"},"types":["electric",null],"hidden":false}\n{"nested":{"name":"trace"}}\n{"nested":{"name":"trace"}}\n[{"name":"trace"},{"name":"download"}]\n{}\n[1,2]'
+if [ "$display_actual" != "$display_expected" ]; then
+    echo "FAIL [JSON associative display]:"
+    diff -u <(printf '%s\n' "$display_expected") <(printf '%s\n' "$display_actual") || true
+    exit 1
+fi
+echo "PASS: JSON associative keys and display"

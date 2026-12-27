@@ -12,6 +12,10 @@ function containsNumber() {
     return inArray(2.0, [1, 2]);
 }
 
+function itemCount(array items) {
+    return count(items);
+}
+
 function main() {
     array nested = [7];
     array values = [1, "two", null, nested];
@@ -24,6 +28,14 @@ function main() {
     print inArray(true, [1]);
     print inArray("none", []);
     print inArray(values[1], values);
+    print count([]);
+    print itemCount(values);
+    print count([nested][0]);
+    print count(jsonToArray('{"name":"O","nested":[1,2]}'));
+    array noItems = [];
+    print noItems !== null && count(noItems) === 0;
+    set missing = null;
+    print missing !== null && count(missing) > 0;
 
     array left = jsonToArray('{"name":"old","keep":1}');
     array right = jsonToArray('{"name":"new","other":2}');
@@ -54,7 +66,7 @@ EOF
 
 ./bin/oc "$TMP_DIR/arrays.o" -c config.json -o "$TMP_DIR/arrays"
 actual="$("$TMP_DIR/arrays")"
-expected=$'true\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\ntrue\n{"name":"new","keep":1,"other":2}\n{"name":"old","keep":1}\n[1,2,3]\n{"0":1,"name":"new","other":2}\n[7,8]\n{"name":"new"}\n{"keep":1,"other":2}\n[[],[1,2,3]]\n[[1,2,3],[]]\n[[],[]]\n{}\n{}\n[{},{}]\n{"nested":[true,null,{"text":"a\\nb"}]}\n1.25\n2.0\nnull\ntrue'
+expected=$'true\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\ntrue\n0\n4\n1\n2\ntrue\nfalse\n{"name":"new","keep":1,"other":2}\n{"name":"old","keep":1}\n[1,2,3]\n{"0":1,"name":"new","other":2}\n[7,8]\n{"name":"new"}\n{"keep":1,"other":2}\n[[],[1,2,3]]\n[[1,2,3],[]]\n[[],[]]\n{}\n{}\n[{},{}]\n{"nested":[true,null,{"text":"a\\nb"}]}\n1.25\n2.0\nnull\ntrue'
 if [ "$actual" != "$expected" ]; then
     echo "FAIL [array built-ins]:"
     diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") || true
@@ -67,15 +79,20 @@ function inArray() : string {
     return "user function";
 }
 
+function count() : string {
+    return "user count";
+}
+
 function main() {
     string result = inArray();
     print result;
     print toJson([1]);
+    print count();
 }
 EOF
 
 ./bin/oc "$TMP_DIR/shadow.o" -c config.json -o "$TMP_DIR/shadow"
-if [ "$("$TMP_DIR/shadow")" != $'user function\n[1]' ]; then
+if [ "$("$TMP_DIR/shadow")" != $'user function\n[1]\nuser count' ]; then
     echo "FAIL [user-defined function shadows built-in]"
     exit 1
 fi
@@ -89,6 +106,10 @@ function main(string mode) {
         print toJson(splitArray([1], 2));
     } else if (mode == "type") {
         print inArray(1, ["not an array"][0]);
+    } else if (mode == "count-type") {
+        print count(["not an array"][0]);
+    } else if (mode == "count-null") {
+        print count(null);
     } else if (mode == "collision") {
         array value = [1];
         value["0"] = 2;
@@ -102,10 +123,10 @@ function main(string mode) {
 EOF
 
 ./bin/oc "$TMP_DIR/invalid.o" -c config.json -o "$TMP_DIR/invalid"
-for case in negative large type collision cycle; do
+for case in negative large type count-type count-null collision cycle; do
     case "$case" in
         negative|large) message="splitArray index out of bounds" ;;
-        type) message="Value is not an array" ;;
+        type|count-type|count-null) message="Value is not an array" ;;
         collision) message="Duplicate JSON object key" ;;
         cycle) message="Cannot encode cyclic array as JSON" ;;
     esac

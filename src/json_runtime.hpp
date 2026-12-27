@@ -253,6 +253,11 @@ inline OVal o_json_parse(const std::string& input) {
     return OJsonParser(input).parse();
 }
 
+inline OVal o_json_decode(const std::string& input, bool associative = true) {
+    (void)associative;
+    return OJsonParser(input).parse();
+}
+
 inline OArrayPtr o_json_to_array(const std::string& input) {
     OVal value = OJsonParser(input, 52).parse();
     if (auto* array = std::get_if<OArrayPtr>(&value.v)) return *array;

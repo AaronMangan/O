@@ -25,6 +25,10 @@ const CANONICAL_STYLES = {
   match: { tokenType: 'keyword', tokenModifiers: [] },
   default: { tokenType: 'keyword', tokenModifiers: [] },
   return: { tokenType: 'keyword', tokenModifiers: [] },
+  try: { tokenType: 'keyword', tokenModifiers: [] },
+  catch: { tokenType: 'keyword', tokenModifiers: [] },
+  finally: { tokenType: 'keyword', tokenModifiers: [] },
+  throw: { tokenType: 'keyword', tokenModifiers: [] },
   include: { tokenType: 'keyword', tokenModifiers: [] },
   namespace: { tokenType: 'keyword', tokenModifiers: [] },
   use: { tokenType: 'keyword', tokenModifiers: [] },
@@ -67,6 +71,8 @@ const CANONICAL_STYLES = {
   '/': { tokenType: 'operator', tokenModifiers: [] },
   '++': { tokenType: 'operator', tokenModifiers: [] },
   '--': { tokenType: 'operator', tokenModifiers: [] },
+  '+=': { tokenType: 'operator', tokenModifiers: [] },
+  '-=': { tokenType: 'operator', tokenModifiers: [] },
   '=': { tokenType: 'operator', tokenModifiers: [] },
   '==': { tokenType: 'operator', tokenModifiers: [] },
   '!=': { tokenType: 'operator', tokenModifiers: [] },
@@ -86,7 +92,7 @@ const CANONICAL_STYLES = {
   '.': { tokenType: 'operator', tokenModifiers: [] },
 };
 
-const BUILTIN_FUNCTIONS = new Set(['inArray', 'mergeArrays', 'splitArray', 'toJson']);
+const BUILTIN_FUNCTIONS = new Set(['count', 'inArray', 'mergeArrays', 'splitArray', 'toJson']);
 const FIXED_SYMBOLS = [
   '===', '!==', '=>', '==', '!=', '<=', '>=', '++', '--',
   '+=', '-=', '*=', '/=', '&&', '||', '??', '?', ':',
@@ -139,6 +145,8 @@ function createDefaultConfig() {
   for (const canonical of Object.keys(CANONICAL_STYLES)) {
     registerAlias(canonical, canonical);
   }
+  registerAlias('increase by', '+=');
+  registerAlias('decrease by', '-=');
 
   return {
     lineComment: '//',

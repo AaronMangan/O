@@ -46,6 +46,8 @@ private:
     StmtPtr parsePrint();
     StmtPtr parseWait();
     StmtPtr parseReturn();
+    StmtPtr parseTry();
+    StmtPtr parseThrow();
     std::unique_ptr<BlockStmt> parseBlock();
     StmtPtr parseExprOrAssignStmt();
 

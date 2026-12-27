@@ -19,7 +19,11 @@
         ],
         "input": ["inp", "read", "ask"],
         "wait": ["pause", "sleep"],
-        "for": ["foreach", "loop"]
+        "for": ["foreach", "loop"],
+        "try": ["attempt"],
+        "catch": ["rescue"],
+        "finally": ["ensure"],
+        "throw": ["raise"]
     },
     "variables": {
         "types": {
@@ -39,6 +43,8 @@
         "/": ["divide"],
         "++": ["increment"],
         "--": ["decrement"],
+        "+=": ["increase by"],
+        "-=": ["decrease by"],
         "=": ["equals", "equal", "as"],
         "&&": ["and"],
         "||": ["or"],

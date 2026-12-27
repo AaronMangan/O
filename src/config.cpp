@@ -94,6 +94,10 @@ LanguageConfig LanguageConfig::defaults() {
     cfg.registerAlias("protected", TokenType::KW_PROTECTED);
     cfg.registerAlias("private", TokenType::KW_PRIVATE);
     cfg.registerAlias("extends", TokenType::KW_EXTENDS);
+    cfg.registerAlias("try", TokenType::KW_TRY);
+    cfg.registerAlias("catch", TokenType::KW_CATCH);
+    cfg.registerAlias("finally", TokenType::KW_FINALLY);
+    cfg.registerAlias("throw", TokenType::KW_THROW);
 
     // Base types
     cfg.registerAlias("integer", TokenType::TYPE_INTEGER);
@@ -110,6 +114,10 @@ LanguageConfig LanguageConfig::defaults() {
     cfg.registerAlias("/", TokenType::OP_SLASH);
     cfg.registerAlias("++", TokenType::OP_PLUS_PLUS);
     cfg.registerAlias("--", TokenType::OP_MINUS_MINUS);
+    cfg.registerAlias("+=", TokenType::OP_PLUS_ASSIGN);
+    cfg.registerAlias("-=", TokenType::OP_MINUS_ASSIGN);
+    cfg.registerAlias("increase by", TokenType::OP_PLUS_ASSIGN);
+    cfg.registerAlias("decrease by", TokenType::OP_MINUS_ASSIGN);
     cfg.registerAlias("=", TokenType::OP_ASSIGN);
     cfg.registerAlias("==", TokenType::OP_EQ);
     cfg.registerAlias("!=", TokenType::OP_NEQ);
@@ -164,6 +172,10 @@ void LanguageConfig::loadFromJsonString(const std::string& jsonStr) {
         {"protected", TokenType::KW_PROTECTED},
         {"private", TokenType::KW_PRIVATE},
         {"extends", TokenType::KW_EXTENDS},
+        {"try", TokenType::KW_TRY},
+        {"catch", TokenType::KW_CATCH},
+        {"finally", TokenType::KW_FINALLY},
+        {"throw", TokenType::KW_THROW},
         {"integer", TokenType::TYPE_INTEGER},
         {"float", TokenType::TYPE_FLOAT},
         {"string", TokenType::TYPE_STRING},
@@ -176,6 +188,8 @@ void LanguageConfig::loadFromJsonString(const std::string& jsonStr) {
         {"/", TokenType::OP_SLASH},
         {"++", TokenType::OP_PLUS_PLUS},
         {"--", TokenType::OP_MINUS_MINUS},
+        {"+=", TokenType::OP_PLUS_ASSIGN},
+        {"-=", TokenType::OP_MINUS_ASSIGN},
         {"=", TokenType::OP_ASSIGN},
         {"==", TokenType::OP_EQ},
         {"!=", TokenType::OP_NEQ},

@@ -25,6 +25,114 @@ inline OValue o_array_value(const std::optional<T>& value) {
 template <typename T>
 inline OValue o_array_value(const T& value) { return OValue(value); }
 
+inline OValue o_compound_number(const OValue& left, const OValue& right, bool add) {
+    const auto* li = std::get_if<long long>(&left);
+    const auto* lf = std::get_if<double>(&left);
+    const auto* ri = std::get_if<long long>(&right);
+    const auto* rf = std::get_if<double>(&right);
+    if ((!li && !lf) || (!ri && !rf))
+        throw std::runtime_error("Compound assignment requires numeric operands");
+    if (li && ri) return add ? *li + *ri : *li - *ri;
+    double l = li ? static_cast<double>(*li) : *lf;
+    double r = ri ? static_cast<double>(*ri) : *rf;
+    return add ? l + r : l - r;
+}
+
+template <typename T, typename U>
+inline T& o_compound_assign(T& target, const U& value, bool add) {
+    if constexpr (std::is_same_v<T, std::string>) {
+        if (!add) throw std::runtime_error("Compound subtraction requires numeric operands");
+        target = o_add(target, value);
+    } else if constexpr (std::is_same_v<T, long long> || std::is_same_v<T, double>) {
+        OValue result = o_compound_number(OValue(target), o_array_value(value), add);
+        if constexpr (std::is_same_v<T, long long>) {
+            const auto* integer = std::get_if<long long>(&result);
+            if (!integer) throw std::runtime_error("Cannot assign float to integer");
+            target = *integer;
+        } else {
+            target = std::holds_alternative<long long>(result)
+                         ? static_cast<double>(std::get<long long>(result))
+                         : std::get<double>(result);
+        }
+    } else if constexpr (std::is_same_v<T, OValue>) {
+        target = o_compound_number(target, o_array_value(value), add);
+    } else if constexpr (std::is_same_v<T, OVal>) {
+        target.v = o_compound_number(target.v, o_array_value(value), add);
+    } else {
+        throw std::runtime_error("Compound assignment requires numeric operands");
+    }
+    return target;
+}
+
+template <typename K, typename V>
+inline OValue o_compound_index(const OArrayPtr& array, const K& key, const V& value, bool add) {
+    OValue result = o_compound_number(o_index(array, key).v, o_array_value(value), add);
+    return array->set(key, std::move(result));
+}
+
+template <typename A>
+inline long long o_array_count(const A& source) {
+    return o_array_require(o_array_value(source))->count();
+}
+
+inline std::string o_array_json_value(const OValue& value,
+                                      std::unordered_set<const OArray*>& active,
+                                      size_t depth);
+
+template <typename T>
+inline std::string o_json_encode(const T& value) {
+    std::unordered_set<const OArray*> active;
+    return o_array_json_value(o_array_value(value), active, 0);
+}
+
+inline OValue o_associated_array_path(const OValue& source, const std::string& path) {
+    OValue current = source;
+    size_t start = 0;
+    while (start <= path.size()) {
+        size_t dot = path.find('.', start);
+        std::string key = path.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+        if (key.empty()) throw std::runtime_error("Associative array key path cannot contain empty segments");
+        const auto* array = std::get_if<OArrayPtr>(&current);
+        if (!array || !*array) return OValue(nullptr);
+        current = (*array)->operator[](key);
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    return current;
+}
+
+template <typename A>
+inline OArrayPtr o_associate_array(const A& source, const std::string& keyPath) {
+    auto input = o_array_require(o_array_value(source));
+    if (input->jsonObject || !input->colIndex.empty()) {
+        throw std::runtime_error("associateArray requires a positional array");
+    }
+    if (keyPath.empty()) throw std::runtime_error("Associative array key path cannot be empty");
+    auto result = std::make_shared<OArray>();
+    result->jsonObject = true;
+    for (const OValue& item : input->items) {
+        OValue keyValue = o_associated_array_path(item, keyPath);
+        if (std::holds_alternative<std::nullptr_t>(keyValue)) {
+            throw std::runtime_error("Associative array key '" + keyPath + "' is missing or null");
+        }
+        std::string key;
+        if (const auto* text = std::get_if<std::string>(&keyValue)) key = *text;
+        else if (const auto* integer = std::get_if<long long>(&keyValue)) key = std::to_string(*integer);
+        else if (const auto* floating = std::get_if<double>(&keyValue)) {
+            std::ostringstream stream;
+            stream.imbue(std::locale::classic());
+            stream << *floating;
+            key = stream.str();
+        } else if (const auto* boolean = std::get_if<bool>(&keyValue)) key = *boolean ? "true" : "false";
+        else throw std::runtime_error("Associative array key '" + keyPath + "' must be a primitive value");
+        if (result->colIndex.count(key)) {
+            throw std::runtime_error("Duplicate associative array key '" + key + "'");
+        }
+        result->set(key, item);
+    }
+    return result;
+}
+
 template <typename V, typename A>
 inline bool o_array_contains(const V& value, const A& source) {
     OValue needle = o_array_value(value);

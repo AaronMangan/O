@@ -253,6 +253,12 @@ std::string CodeGenerator::inferExprType(
                ">";
     }
     if (auto* c = dynamic_cast<const CallExpr*>(expr)) {
+        if (auto* member = dynamic_cast<const MemberExpr*>(c->callee.get())) {
+            if ((member->member == "count" || member->member == "length") &&
+                inferExprType(member->object.get(), env) == "OArrayPtr") {
+                return "long long";
+            }
+        }
         if (auto* fnVar = dynamic_cast<const VarExpr*>(c->callee.get())) {
             if (fnVar->name == "o_db_connect" || fnVar->name == "o_db_execute" ||
                 fnVar->name == "o_db_last_insert_id" ||
@@ -272,6 +278,10 @@ std::string CodeGenerator::inferExprType(
             if (fnVar->name == "o_http_accept" || fnVar->name == "o_http_request") return "OArrayPtr";
             if (fnVar->name == "o_http_close" || fnVar->name == "o_http_respond") return "void";
             if (fnVar->name == "o_json_parse") return "OVal";
+            if (fnVar->name == "o_json_decode") return "OVal";
+            if (fnVar->name == "o_json_encode") return "std::string";
+            if (fnVar->name == "o_associate_array" ||
+                fnVar->name == "o_json_to_associated_array") return "OArrayPtr";
             if (fnVar->name == "o_regex_test") return "bool";
             if (fnVar->name == "o_regex_search" || fnVar->name == "o_regex_find_all" ||
                 fnVar->name == "o_regex_split") return "OArrayPtr";
@@ -377,6 +387,16 @@ std::string CodeGenerator::inferMatchType(
             if (!loop->keyName.empty()) local[loop->keyName] = "OValue";
             local[loop->itemName] = loop->itemType.empty() ? "OValue" : mapType(loop->itemType);
             self(self, loop->body.get(), local);
+        } else if (auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
+            self(self, tryStmt->tryBody.get(), scope);
+            if (tryStmt->catchClause) {
+                auto local = scope;
+                if (!tryStmt->catchClause->name.empty()) {
+                    local[tryStmt->catchClause->name] = "std::string";
+                }
+                self(self, tryStmt->catchClause->body.get(), local);
+            }
+            if (tryStmt->finallyBody) self(self, tryStmt->finallyBody.get(), scope);
         }
     };
     for (const auto& arm : expr->arms) {
@@ -431,6 +451,21 @@ std::string CodeGenerator::inferBlockReturnType(
         } else if (auto* blk = dynamic_cast<const BlockStmt*>(s.get())) {
             std::string t = inferBlockReturnType(blk, localEnv);
             if (t != "void") return t;
+        } else if (auto* tryStmt = dynamic_cast<const TryStmt*>(s.get())) {
+            std::string t = inferBlockReturnType(tryStmt->tryBody.get(), localEnv);
+            if (t != "void") return t;
+            if (tryStmt->catchClause) {
+                auto catchEnv = localEnv;
+                if (!tryStmt->catchClause->name.empty()) {
+                    catchEnv[tryStmt->catchClause->name] = "std::string";
+                }
+                t = inferBlockReturnType(tryStmt->catchClause->body.get(), catchEnv);
+                if (t != "void") return t;
+            }
+            if (tryStmt->finallyBody) {
+                std::string t = inferBlockReturnType(tryStmt->finallyBody.get(), localEnv);
+                if (t != "void") return t;
+            }
         }
     }
     return "void";
@@ -444,6 +479,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "#include <cmath>\n"
         << "#include <cstdio>\n"
         << "#include <ctime>\n"
+        << "#include <exception>\n"
         << "#include <filesystem>\n"
         << "#include <fstream>\n"
         << "#include <iomanip>\n"
@@ -488,6 +524,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "    bool jsonObject = false;\n"
         << "    void push(OValue v) { items.push_back(std::move(v)); }\n"
         << "    long long length() const { return static_cast<long long>(items.size()); }\n"
+        << "    long long count() const { return length(); }\n"
         << "    OValue& operator[](long long idx) {\n"
         << "        if (idx < 0 || static_cast<size_t>(idx) >= items.size()) {\n"
         << "            throw std::out_of_range(\"Array index out of bounds\");\n"
@@ -534,6 +571,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "        return items.back();\n"
         << "    }\n"
         << "};\n\n"
+        << "template <typename T> inline std::string o_array_to_json(const T& value);\n"
         << "inline std::string o_to_string(const std::string& v) { return v; }\n"
         << "inline std::string o_to_string(const char* v) { return v ? std::string(v) : std::string(\"null\"); }\n"
         << "inline std::string o_to_string(bool v) { return v ? \"true\" : \"false\"; }\n"
@@ -541,6 +579,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "inline std::string o_to_string(const OValue& v);\n"
         << "inline std::string o_to_string(const OArrayPtr& arr) {\n"
         << "    if (!arr) return \"null\";\n"
+        << "    if (arr->jsonObject || !arr->colIndex.empty()) return o_array_to_json(arr);\n"
         << "    std::string out = \"[\";\n"
         << "    for (size_t i = 0; i < arr->items.size(); ++i) {\n"
         << "        if (i > 0) out += \", \";\n"
@@ -597,6 +636,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "inline std::string o_to_json(const OValue& v);\n"
         << "inline std::string o_to_json(const OArrayPtr& arr) {\n"
         << "    if (!arr) return \"null\";\n"
+        << "    if (arr->jsonObject || !arr->colIndex.empty()) return o_array_to_json(arr);\n"
         << "    std::string out = \"[\";\n"
         << "    for (size_t i = 0; i < arr->items.size(); ++i) {\n"
         << "        if (i > 0) out += \",\";\n"
@@ -1651,6 +1691,48 @@ void CodeGenerator::emitStmt(std::ostringstream& out, const Stmt* stmt, int inde
         out << indentStr(indent) << "o_print(" << emitExpr(ps->expr.get(), env) << ");\n";
     } else if (auto* wts = dynamic_cast<const WaitStmt*>(stmt)) {
         out << indentStr(indent) << "o_wait(" << emitExpr(wts->durationMs.get(), env) << ");\n";
+    } else if (auto* ts = dynamic_cast<const ThrowStmt*>(stmt)) {
+        out << indentStr(indent) << "throw std::runtime_error(o_to_string("
+            << emitExpr(ts->value.get(), env) << "));\n";
+    } else if (auto* tts = dynamic_cast<const TryStmt*>(stmt)) {
+        std::string pending = "o_pending_" + std::to_string(tempCounter_++);
+        out << indentStr(indent) << "std::exception_ptr " << pending << ";\n";
+        out << indentStr(indent) << "try {\n";
+        if (tts->catchClause) {
+            out << indentStr(indent + 1) << "try {\n";
+            emitBlock(out, tts->tryBody.get(), indent + 2, env);
+            const CatchClause* clause = tts->catchClause.get();
+            out << indentStr(indent + 1) << "} catch (const std::exception& o_error) {\n";
+            std::unordered_map<std::string, std::string> catchEnv = env;
+            if (!clause->name.empty()) {
+                catchEnv[clause->name] = "std::string";
+                out << indentStr(indent + 2) << "std::string " << clause->name
+                    << " = std::string(o_error.what());\n";
+            }
+            for (const auto& s : clause->body->statements) {
+                emitStmt(out, s.get(), indent + 2, catchEnv);
+            }
+            out << indentStr(indent + 1) << "} catch (...) {\n";
+            std::unordered_map<std::string, std::string> catchAllEnv = env;
+            if (!clause->name.empty()) {
+                catchAllEnv[clause->name] = "std::string";
+                out << indentStr(indent + 2) << "std::string " << clause->name
+                    << " = std::string(\"Unknown exception\");\n";
+            }
+            for (const auto& s : clause->body->statements) {
+                emitStmt(out, s.get(), indent + 2, catchAllEnv);
+            }
+            out << indentStr(indent + 1) << "}\n";
+        } else {
+            emitBlock(out, tts->tryBody.get(), indent + 1, env);
+        }
+        out << indentStr(indent) << "} catch (...) {\n";
+        out << indentStr(indent + 1) << pending << " = std::current_exception();\n";
+        out << indentStr(indent) << "}\n";
+        if (tts->finallyBody) {
+            emitBlock(out, tts->finallyBody.get(), indent, env);
+        }
+        out << indentStr(indent) << "if (" << pending << ") std::rethrow_exception(" << pending << ");\n";
     } else if (auto* rs = dynamic_cast<const ReturnStmt*>(stmt)) {
         if (rs->value) {
             if (currentMatchReturnType_.empty() && !currentReturnOType_.empty()) {
@@ -2088,6 +2170,38 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
                emitExpr(idx->index.get(), env) + ")";
     }
     if (auto* a = dynamic_cast<const AssignExpr*>(expr)) {
+        if (a->op == TokenType::OP_PLUS_ASSIGN || a->op == TokenType::OP_MINUS_ASSIGN) {
+            const bool add = a->op == TokenType::OP_PLUS_ASSIGN;
+            const std::string lhsType = inferOType(a->target.get(), env);
+            const std::string rhsType = inferOType(a->value.get(), env);
+            const bool stringAdd = add && lhsType == "string";
+            if (lhsType != "any" && lhsType != "integer" && lhsType != "float" && !stringAdd) {
+                throw std::runtime_error("Type error at line " + std::to_string(a->line) +
+                                         ": compound assignment requires a numeric target");
+            }
+            if (!stringAdd && (lhsType != "any" || dynamic_cast<const IndexExpr*>(a->target.get())) &&
+                rhsType != "any" && rhsType != "integer" && rhsType != "float") {
+                throw std::runtime_error("Type error at line " + std::to_string(a->line) +
+                                         ": compound assignment requires a numeric value");
+            }
+            if (lhsType == "integer" && rhsType == "float") {
+                checkAssignable(lhsType, rhsType, a->line, "compound assignment");
+            }
+            std::string rhs = emitExpr(a->value.get(), env);
+            if (auto* idx = dynamic_cast<const IndexExpr*>(a->target.get())) {
+                std::string suffix = std::to_string(tempCounter_++);
+                std::string array = "o_compound_array_" + suffix;
+                std::string key = "o_compound_key_" + suffix;
+                std::string value = "o_compound_value_" + suffix;
+                return "([&]() { auto " + array + " = o_array_require(" +
+                       emitExpr(idx->target.get(), env) + "); auto " + key + " = " +
+                       emitExpr(idx->index.get(), env) + "; auto " + value + " = " + rhs +
+                       "; return o_compound_index(" + array + ", " + key + ", " + value +
+                       ", " + (add ? "true" : "false") + "); }())";
+            }
+            return "o_compound_assign(" + emitExpr(a->target.get(), env) + ", " + rhs +
+                   ", " + (add ? "true" : "false") + ")";
+        }
         if (auto* idx = dynamic_cast<const IndexExpr*>(a->target.get())) {
             return "(" + emitExpr(idx->target.get(), env) + "->set(" +
                    emitExpr(idx->index.get(), env) + ", " +
@@ -2116,12 +2230,6 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
                 std::string inner = lhsType.substr(14, lhsType.size() - 15);
                 rhsStr = "o_to_optional<" + inner + ">(" + rhsStr + ")";
             }
-        }
-        if (a->op == TokenType::OP_PLUS_ASSIGN) {
-            return "(" + lhsStr + " = o_add(" + lhsStr + ", " + rhsStr + "))";
-        }
-        if (a->op == TokenType::OP_MINUS_ASSIGN) {
-            return "(" + lhsStr + " -= " + rhsStr + ")";
         }
         if (a->op == TokenType::OP_STAR_ASSIGN) {
             return "(" + lhsStr + " *= " + rhsStr + ")";
@@ -2192,9 +2300,13 @@ std::string CodeGenerator::generate(const Program& program) {
     }
 
     for (const auto& builtin : {
+             std::pair{"count", std::pair{"o_array_count", "long long"}},
              std::pair{"inArray", std::pair{"o_array_contains", "bool"}},
              std::pair{"mergeArrays", std::pair{"o_array_merge", "OArrayPtr"}},
              std::pair{"splitArray", std::pair{"o_array_split", "OArrayPtr"}},
+             std::pair{"associateArray", std::pair{"o_associate_array", "OArrayPtr"}},
+             std::pair{"jsonDecode", std::pair{"o_json_decode", "OVal"}},
+             std::pair{"jsonEncode", std::pair{"o_json_encode", "std::string"}},
              std::pair{"toJson", std::pair{"o_array_to_json", "std::string"}}}) {
         if (fnCppNames_.emplace(builtin.first, builtin.second.first).second)
             fnReturnTypes_[builtin.first] = builtin.second.second;
@@ -2227,7 +2339,13 @@ std::string CodeGenerator::generate(const Program& program) {
     std::ostringstream out;
     bool withDb = classes_.count("Database") > 0;
     bool withHttp = classes_.count("Lib.Http.HttpServer") > 0;
-    bool withJson = fnCppNames_.count("Lib.Json.parseJson") > 0;
+    bool withJson = fnCppNames_.count("Lib.Json.parseJson") > 0 ||
+                    fnCppNames_.count("Lib.Json.jsonToArray") > 0 ||
+                    fnCppNames_.count("Lib.Json.jsonToAssociatedArray") > 0 ||
+                    fnCppNames_.count("Lib.Json.jsonDecode") > 0 ||
+                    fnCppNames_.count("Lib.Json.jsonEncode") > 0 ||
+                    fnCppNames_.count("jsonDecode") > 0 ||
+                    fnCppNames_.count("jsonEncode") > 0;
     bool withRegex = fnCppNames_.count("Lib.Regex.regexMatch") > 0;
     bool withEnv = fnCppNames_.count("Lib.Env.loadEnv") > 0;
     emitPreamble(out, withDb, withHttp, withJson, withRegex, withEnv);

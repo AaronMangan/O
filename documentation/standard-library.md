@@ -23,6 +23,9 @@ function main() {
 | --- | --- |
 | `parseJson(string source)` | Dynamic parsed value; root may be an object, array, string, number, boolean, or `null`. |
 | `jsonToArray(string source) : array` | Parse an object or array into an O array; scalar roots are errors. |
+| `jsonToAssociatedArray(string source, string key) : array` | Convert a JSON array of objects into an associated array keyed by a field or dotted field path. |
+| `jsonDecode(string source, boolean associative = true)` | PHP-style JSON decoding; objects and arrays use O keyed/positional arrays. |
+| `jsonEncode(value) : string` | PHP-style JSON encoding for arrays and primitive values. |
 
 JSON objects and arrays both use O's array representation. Objects support
 string-key indexing and arrays support numeric indexing. Missing object keys
@@ -36,6 +39,36 @@ for (items as item) {
     print string(item["name"]);
 }
 ```
+
+Use `jsonToAssociatedArray` to name object entries by a field. Dotted paths
+can select nested fields:
+
+```o
+string source = '[{"slot":1,"ability":{"name":"trace"}},{"slot":2,"ability":{"name":"download"}}]';
+array abilities = jsonToAssociatedArray(source, "ability.name");
+
+print string(abilities["trace"]["slot"]);
+print string(abilities["download"]["ability"]["name"]);
+```
+
+The generic `associateArray(array, key)` built-in performs the same operation
+on an already parsed array. Association keys may be strings, integers,
+floating-point numbers, or booleans. Missing, null, non-primitive, or duplicate
+keys are runtime errors.
+
+PHP-style aliases are also available:
+
+```o
+set data = jsonDecode('{"name":"Pikachu","types":["electric"]}');
+print jsonEncode(data);
+```
+
+With `jsonDecode(source, true)`, JSON object fields are accessible by string
+key, including inside arrays. Iterate them with `foreach (data as key => value)`.
+Printing or interpolating a keyed array displays its keys as JSON.
+The `associative` argument currently does not change the result: `false` also
+produces keyed O arrays, not PHP objects. Unlike PHP's default `json_decode`,
+invalid JSON raises a runtime exception.
 
 `parseJson` accepts at most 128 nested object/array containers. `jsonToArray`
 converts containers through level 52, counting the root as level 1; each

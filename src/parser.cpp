@@ -363,6 +363,8 @@ StmtPtr Parser::parseStatement() {
     if (match(TokenType::KW_PRINT)) return parsePrint();
     if (match(TokenType::KW_WAIT)) return parseWait();
     if (match(TokenType::KW_RETURN)) return parseReturn();
+    if (match(TokenType::KW_TRY)) return parseTry();
+    if (match(TokenType::KW_THROW)) return parseThrow();
     if (match(TokenType::LBRACE)) return parseBlock();
     return parseExprOrAssignStmt();
 }
@@ -550,6 +552,54 @@ StmtPtr Parser::parseReturn() {
         stmt->value = parseExpression();
     }
     expect(TokenType::SEMICOLON, "Expected ';' after return statement");
+    return stmt;
+}
+
+StmtPtr Parser::parseTry() {
+    auto stmt = std::make_unique<TryStmt>();
+    stmt->line = previous().line;
+    stmt->col = previous().column;
+    expect(TokenType::LBRACE, "Expected '{' after 'try'");
+    stmt->tryBody = parseBlock();
+
+    if (match(TokenType::KW_CATCH)) {
+        auto clause = std::make_unique<CatchClause>();
+        if (match(TokenType::LPAREN)) {
+            if (!check(TokenType::RPAREN)) {
+                if (peek(1).type == TokenType::IDENT) {
+                    clause->typeName = advance().lexeme;
+                    clause->name = expect(TokenType::IDENT, "Expected catch parameter name").lexeme;
+                } else {
+                    clause->name = expect(TokenType::IDENT, "Expected catch parameter name").lexeme;
+                }
+            }
+            expect(TokenType::RPAREN, "Expected ')' after catch parameter");
+        }
+        expect(TokenType::LBRACE, "Expected '{' after 'catch'");
+        clause->body = parseBlock();
+        stmt->catchClause = std::move(clause);
+    }
+
+    if (match(TokenType::KW_FINALLY)) {
+        expect(TokenType::LBRACE, "Expected '{' after 'finally'");
+        stmt->finallyBody = parseBlock();
+    }
+
+    if (!stmt->catchClause && !stmt->finallyBody) {
+        error(previous(), "Expected 'catch' or 'finally' after 'try'");
+    }
+    return stmt;
+}
+
+StmtPtr Parser::parseThrow() {
+    auto stmt = std::make_unique<ThrowStmt>();
+    stmt->line = previous().line;
+    stmt->col = previous().column;
+    if (check(TokenType::SEMICOLON)) {
+        error(peek(), "Expected a value after 'throw'");
+    }
+    stmt->value = parseExpression();
+    expect(TokenType::SEMICOLON, "Expected ';' after throw statement");
     return stmt;
 }
 

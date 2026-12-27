@@ -52,6 +52,12 @@ string? note = rows[0]["notes"];
 print note ?? "No notes";
 ```
 
+### Arrays
+
+Use `count(items)`, `items.count()`, or `items.length()` to get the number of
+top-level items as an integer. All include `null` entries. `count` rejects a
+null or non-array argument.
+
 ## Strings
 
 - Strings can be concatenated with the plus operator
@@ -64,6 +70,7 @@ print note ?? "No notes";
 
 - Ternary operators are supported, using `??` and `? :`
 - Uses less than "<" and ">" greater than to compare numbers
+- Use `+=` / `increase by` and `-=` / `decrease by` to update numeric values.
 
 ## Conditionals
 
@@ -197,6 +204,21 @@ string label = match (count) {
 };
 ```
 
+## Exceptions
+
+Use `try`, `catch`, `finally`, and `throw` for exception handling. The catch
+parameter is optional and can be written with or without an explicit type:
+
+```o
+try {
+    throw "Something went wrong";
+} catch (string error) {
+    print error;
+} finally {
+    print "cleanup";
+}
+```
+
 ## HTTP Library
 
 `use Lib.Http;` imports HTTP/HTTPS client functions and an experimental,
@@ -209,4 +231,8 @@ for the API, dependencies, and server limitations.
 Access object keys and array elements with brackets, such as `data["name"]`.
 `jsonToArray` returns an array from a JSON object or array, converting up to 52
 container levels and preserving deeper containers as JSON strings.
+`jsonToAssociatedArray(source, key)` converts a JSON array of objects into a
+keyed array; dotted keys such as `ability.name` are supported.
+`jsonDecode(source, associative)` and `jsonEncode(value)` provide PHP-style
+decode/encode names. Decoded objects use keyed arrays.
 See the [README](./README.md#json-standard-library-libjsono) for details.

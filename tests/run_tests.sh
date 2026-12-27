@@ -299,6 +299,104 @@ if "$OC" "$TMP_DIR/bad_type1.o" -c config.json -o "$TMP_DIR/bad_type1" 2>/dev/nu
 fi
 echo "PASS: strict type error on initialization"
 
+# Numeric compound assignments, aliases, and indexed targets.
+cat > "$TMP_DIR/compound.o" <<'EOF'
+class Counter {
+    integer calls = 0;
+    integer amount = 5;
+    string label = "a";
+    function index() : integer { this.calls++; return 0; }
+    function self get() { this.calls++; return this; }
+}
+
+function main() {
+    integer n = 10;
+    n += 3;
+    n -= 2;
+    n increase by 4;
+    n decrease by 1;
+    print n;
+    float f = 2.5;
+    f += 2;
+    f -= 1.25;
+    print f;
+    Counter c = new Counter();
+    c.get().amount += 2;
+    c.label += "b";
+    print c.amount;
+    print c.label;
+    array values = [10, 2.5, [3]];
+    values[c.index()] += 5;
+    values[1] -= 1;
+    values[2][0] += 4;
+    print values;
+    print c.calls;
+    match (1) { 1 => n += 2, default => n -= 1 }
+    print n;
+    print match (true) { true => values[0] += 2, default => 0 };
+    print values[0];
+    set dynamicValue = match (true) { true => 4, default => "other" };
+    dynamicValue += 2;
+    print dynamicValue;
+}
+EOF
+"$OC" "$TMP_DIR/compound.o" -c config.json -o "$TMP_DIR/compound"
+assert_eq $'14\n3.25\n7\nab\n[15, 1.5, [7]]\n2\n16\n17\n17\n6' "$("$TMP_DIR/compound")" "numeric compound assignment"
+
+cat > "$TMP_DIR/compound_aliases.json" <<'EOF'
+{"operators":{"+=":["grow by"],"-=":["shrink by"]}}
+EOF
+cat > "$TMP_DIR/compound_aliases.o" <<'EOF'
+function main() {
+    integer n = 5;
+    n grow by 3;
+    n shrink by 2;
+    n increase by 1;
+    print n;
+}
+EOF
+"$OC" "$TMP_DIR/compound_aliases.o" -c "$TMP_DIR/compound_aliases.json" -o "$TMP_DIR/compound_aliases"
+assert_eq "7" "$("$TMP_DIR/compound_aliases")" "compound assignment aliases"
+
+for statement in 'integer n = 1; n += 0.5;' 'integer n = 1; n -= true;' 'boolean n = true; n += 1;'; do
+    printf 'function main() { %s }\n' "$statement" > "$TMP_DIR/bad_compound.o"
+    if "$OC" "$TMP_DIR/bad_compound.o" -c config.json -o "$TMP_DIR/bad_compound" 2>"$TMP_DIR/compound_error"; then
+        echo "FAIL [compound assignment]: expected type error for $statement"
+        exit 1
+    fi
+    if ! grep -Fq 'Type error' "$TMP_DIR/compound_error"; then
+        echo "FAIL [compound assignment]: missing type diagnostic"
+        cat "$TMP_DIR/compound_error"
+        exit 1
+    fi
+done
+echo "PASS: invalid compound assignment types"
+
+cat > "$TMP_DIR/compound_dynamic.o" <<'EOF'
+function main(string mode) {
+    array values = ["word", 2.5];
+    if (mode == "index") {
+        values[0] += 1;
+    } else {
+        integer value = 2;
+        value -= values[1];
+    }
+}
+EOF
+"$OC" "$TMP_DIR/compound_dynamic.o" -c config.json -o "$TMP_DIR/compound_dynamic"
+for case in index float; do
+    if "$TMP_DIR/compound_dynamic" "$case" >"$TMP_DIR/compound_error" 2>&1; then
+        echo "FAIL [compound assignment]: expected runtime error for $case"
+        exit 1
+    fi
+    if ! grep -Eq 'Compound assignment requires numeric operands|Cannot assign float to integer' "$TMP_DIR/compound_error"; then
+        echo "FAIL [compound assignment]: missing runtime diagnostic"
+        cat "$TMP_DIR/compound_error"
+        exit 1
+    fi
+done
+echo "PASS: invalid dynamic compound assignments"
+
 cat > "$TMP_DIR/bad_type2.o" <<'EOF'
 function main() {
     integer x = 5;
@@ -568,6 +666,41 @@ EOF
 out_array_grow="$("$TMP_DIR/array_grow")"
 assert_eq $'fruits=["apple","banana",null,"date"]\n4' "$out_array_grow" "array index assignment auto-grow"
 
+# Array count is an integer and reflects top-level items, including nulls.
+cat > "$TMP_DIR/array_count.o" <<'EOF'
+use Lib.Json;
+
+function itemCount(array items) {
+    return items.count();
+}
+
+class Counter {
+    public function count() : string {
+        return "class method";
+    }
+}
+
+function main() {
+    array values = [];
+    print values.count();
+    values.push([1, 2]);
+    values[3] = "last";
+    integer size = values.count();
+    print size;
+    print values.length();
+    print itemCount(values) + 1;
+    print [true, null].count();
+    print jsonToArray('{"name":"O","nested":[1,2]}').count();
+    Counter counter = new Counter();
+    string label = counter.count();
+    print label;
+}
+EOF
+
+"$OC" "$TMP_DIR/array_count.o" -c config.json -o "$TMP_DIR/array_count"
+out_array_count="$("$TMP_DIR/array_count")"
+assert_eq $'0\n4\n4\n5\n2\n2\nclass method' "$out_array_count" "array count"
+
 # 20. Test for / foreach / loop array iteration
 cat > "$TMP_DIR/for_loop.o" <<'EOF'
 function main() {
@@ -779,7 +912,7 @@ elif command -v ldd >/dev/null 2>&1; then
     assert_eq "" "$sql_client_dependencies" "SQL client libraries linked statically"
 fi
 out_db="$("$TMP_DIR/db_test")"
-expected_db=$'true\n2\n2\nrows=[[1,"Aaron",28],[2,"Jasper\'s",31]]\nfalse\nfalse'
+expected_db=$'true\n2\n2\nrows=[{"id":1,"name":"Aaron","age":28},{"id":2,"name":"Jasper\'s","age":31}]\nfalse\nfalse'
 assert_eq "$expected_db" "$out_db" "database connection library (SQLite + MySQL driver)"
 
 # 25. Test Math Standard Library (lib/math.o)
