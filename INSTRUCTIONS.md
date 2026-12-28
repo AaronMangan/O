@@ -6,7 +6,7 @@ This language will need to be compiled in order to be able to look up the keywor
 
 for example:
 
-`if (a = b)` could also be `if (a equals b)` or `if (a eq b)`
+`if (a = b)` could also be `if (a equals b)` or `if (a eq b)` or even `if (a is b)`
 
 See LANGUAGE_SPECIFICATION.md for more details.
 
