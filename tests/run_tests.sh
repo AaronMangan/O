@@ -1022,6 +1022,42 @@ out_ns="$("$TMP_DIR/ns_main")"
 expected_ns=$'5\n16\nHello from Alpha\nHello from Beta\nGear\nBolt'
 assert_eq "$expected_ns" "$out_ns" "namespaces and use imports"
 
+cat > "$TMP_DIR/namespaced_main.o" <<'EOF'
+namespace Examples.Bingo;
+function main(string name) : integer {
+    print "Hello " + name;
+    return 7;
+}
+EOF
+"$OC" "$TMP_DIR/namespaced_main.o" -c config.json -o "$TMP_DIR/namespaced_main"
+exit_code=0
+out_namespaced_main="$("$TMP_DIR/namespaced_main" O)" || exit_code=$?
+assert_eq "Hello O" "$out_namespaced_main" "namespaced main arguments"
+assert_eq "7" "$exit_code" "namespaced main exit status"
+
+cat > "$TMP_DIR/imported_main.o" <<'EOF'
+namespace Imported;
+function main() {
+    print "imported";
+}
+EOF
+cat > "$TMP_DIR/main_with_import.o" <<'EOF'
+include "imported_main.o";
+function main() : integer {
+    return 7;
+}
+EOF
+"$OC" "$TMP_DIR/main_with_import.o" -c config.json -o "$TMP_DIR/main_with_import"
+assert_eq "imported" "$("$TMP_DIR/main_with_import")" "selected main uses its own qualified return type"
+
+cat > "$TMP_DIR/block_main.o" <<'EOF'
+namespace Block.Main {
+    function main() { print "block"; }
+}
+EOF
+"$OC" "$TMP_DIR/block_main.o" -c config.json -o "$TMP_DIR/block_main"
+assert_eq "block" "$("$TMP_DIR/block_main")" "block namespace main"
+
 mkdir -p "$TMP_DIR/mixed/areas"
 cp config.json "$TMP_DIR/config.json"
 cat > "$TMP_DIR/mixed/areas/Widget.o" <<'EOF'

@@ -80,9 +80,10 @@ O modules.
 ## Entry point and arguments
 
 Top-level statements, if any, are emitted into the native entry point before
-the O `main` function is called. An ordinary top-level `function main()` is
-the recommended entry point. If no `main` exists, top-level statements still
-run.
+the O `main` function is called. The `main` function may be declared inside a
+namespace. If multiple `main` functions are loaded, the first loaded one is
+used (imports are loaded before the importing file). If no `main` exists,
+top-level statements still run.
 
 ```o
 function main(string name) {

@@ -2393,12 +2393,14 @@ std::string CodeGenerator::generate(const Program& program) {
             break;
         }
     }
+    bool mainReturnsInt = false;
     if (mainFn) {
+        std::string mainName = mainFn->ns.empty() ? mainFn->name : mainFn->ns + "." + mainFn->name;
         out << "    ";
-        std::string retType = fnReturnTypes_.at("main");
-        bool returnsInt = (retType == "long long" || retType == "int");
-        if (returnsInt) out << "return static_cast<int>(";
-        out << "o_fn_main(";
+        const std::string& retType = fnReturnTypes_.at(mainName);
+        mainReturnsInt = (retType == "long long" || retType == "int");
+        if (mainReturnsInt) out << "return static_cast<int>(";
+        out << fnCppNames_.at(mainName) << "(";
         if (mainFn->params.size() == 1) {
             std::string pt = mainFn->params[0].typeName;
             if (pt == "int") {
@@ -2408,10 +2410,10 @@ std::string CodeGenerator::generate(const Program& program) {
             }
         }
         out << ")";
-        if (returnsInt) out << ")";
+        if (mainReturnsInt) out << ")";
         out << ";\n";
     }
-    if (!mainFn || (fnReturnTypes_.at("main") != "long long" && fnReturnTypes_.at("main") != "int")) {
+    if (!mainReturnsInt) {
         out << "    return 0;\n";
     }
     out << "}\n";
