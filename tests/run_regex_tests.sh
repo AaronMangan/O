@@ -67,17 +67,33 @@ EOF
 
 "$OC" "$TMP_DIR/regex.o" -c config.json -o "$TMP_DIR/regex"
 if command -v otool >/dev/null 2>&1; then
-    if otool -L "$TMP_DIR/regex" | grep -q 'libpcre2-8'; then
-        echo "FAIL [static PCRE2]: executable has a dynamic PCRE2 dependency"
+    if ! otool -L "$TMP_DIR/regex" | grep -q 'libpcre2-8.*\.dylib'; then
+        echo "FAIL [dynamic PCRE2]: missing dynamic PCRE2 dependency"
+        exit 1
+    fi
+    mkdir "$TMP_DIR/fake-tools"
+    cat > "$TMP_DIR/fake-tools/otool" <<'EOF'
+#!/bin/sh
+printf 'executable:\n\t/usr/lib/libSystem.B.dylib\n'
+EOF
+    chmod +x "$TMP_DIR/fake-tools/otool"
+    if PATH="$TMP_DIR/fake-tools:$PATH" "$OC" "$TMP_DIR/regex.o" -c config.json \
+        -o "$TMP_DIR/unverified_regex" >"$TMP_DIR/link_error" 2>&1; then
+        echo "FAIL [dynamic PCRE2]: missing library was accepted"
+        exit 1
+    fi
+    if [ -e "$TMP_DIR/unverified_regex" ] ||
+        ! grep -q 'missing required shared library libpcre2-8' "$TMP_DIR/link_error"; then
+        echo "FAIL [dynamic PCRE2]: verification error or cleanup missing"
         exit 1
     fi
 elif command -v ldd >/dev/null 2>&1; then
-    if ldd "$TMP_DIR/regex" | grep -q 'libpcre2-8'; then
-        echo "FAIL [static PCRE2]: executable has a dynamic PCRE2 dependency"
+    if ! ldd "$TMP_DIR/regex" | grep -q 'libpcre2-8.*\.so'; then
+        echo "FAIL [dynamic PCRE2]: missing dynamic PCRE2 dependency"
         exit 1
     fi
 fi
-echo "PASS: PCRE2 linked statically"
+echo "PASS: PCRE2 linked dynamically"
 out_regex="$("$TMP_DIR/regex")"
 expected_regex=$'true\nfalse\ntrue\nabc\n3\n6\nabc\nabc\nabc\n12\n345\na<12>b<34>\norder #42\ny x\na\nb\nc\ntrue\nfalse\ntrue\n4\ntrue\n0\n1\n[]\n[]'
 assert_eq "$expected_regex" "$out_regex" "PCRE2 regex library"

@@ -136,10 +136,9 @@ function main() {
 including lookarounds, backreferences, named captures, and Unicode properties.
 Install the PCRE2 development package to compile programs that import it
 (`brew install pcre2` on macOS, or `libpcre2-dev` on Debian-based Linux).
-The package must include the static `libpcre2-8.a` archive. `oc` links that
-archive into the executable, so PCRE2 does not need to be installed on the
-machine running the program. When compiling emitted C++ yourself, pass the
-archive path to the linker.
+The package must include the PCRE2 shared library. `oc` links it dynamically,
+so it must be available on the machine running the program. When compiling
+emitted C++ yourself, link with `-lpcre2-8`.
 See the runnable [regex example](../examples/regex.o).
 
 | Function | Description |
@@ -344,15 +343,12 @@ function main() {
 
 `Lib.Db` supports SQLite, MySQL/MariaDB, and PostgreSQL through native
 libraries, subject to the libraries detected and linked by the compiler.
-The compiler statically links each detected client library from its `.a`
-archive, so the machine running the resulting executable does not need the
-SQLite, MySQL, or PostgreSQL client library installed. SQLite development
+The compiler dynamically links each detected client library. SQLite development
 files are required; MySQL and PostgreSQL additionally need their respective
 client development files and linker metadata tools (`mysql_config` and
-`pkg-config`). Other dependencies of those clients, such as TLS libraries,
-may still be dynamically linked and must be available at runtime. If a
-database backend is detected but its static archive or required linker
-metadata is unavailable, compilation fails with an error.
+`pkg-config`). The linked shared libraries and their dependencies must also be
+available on the machine running the executable. If a detected backend's
+shared library or required linker metadata is unavailable, compilation fails.
 
 | Constructor function | Result |
 | --- | --- |

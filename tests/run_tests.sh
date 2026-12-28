@@ -903,14 +903,41 @@ function main() {
 }
 EOF
 
-"$OC" "$TMP_DIR/db_test.o" -c config.json -o "$TMP_DIR/db_test"
+"$OC" "$TMP_DIR/db_test.o" -c config.json -v -o "$TMP_DIR/db_test" >"$TMP_DIR/db_build.log"
 if command -v otool >/dev/null 2>&1; then
-    sql_client_dependencies="$(otool -L "$TMP_DIR/db_test" | grep -E 'lib(sqlite3|mysqlclient|pq)(\.[0-9]+)?\.dylib' || true)"
-    assert_eq "" "$sql_client_dependencies" "SQL client libraries linked statically"
+    sql_dependencies="$(otool -L "$TMP_DIR/db_test")"
+    if ! grep -q 'libsqlite3.*\.dylib' <<<"$sql_dependencies"; then
+        echo "FAIL: missing dynamic SQLite dependency"
+        exit 1
+    fi
+    if grep -q -- '-DO_HAS_MYSQL' "$TMP_DIR/db_build.log" &&
+        ! grep -q 'libmysqlclient.*\.dylib' <<<"$sql_dependencies"; then
+        echo "FAIL: missing dynamic MySQL dependency"
+        exit 1
+    fi
+    if grep -q -- '-DO_HAS_POSTGRES' "$TMP_DIR/db_build.log" &&
+        ! grep -q 'libpq.*\.dylib' <<<"$sql_dependencies"; then
+        echo "FAIL: missing dynamic PostgreSQL dependency"
+        exit 1
+    fi
 elif command -v ldd >/dev/null 2>&1; then
-    sql_client_dependencies="$(ldd "$TMP_DIR/db_test" | grep -E 'lib(sqlite3|mysqlclient|pq)\.so([.]|$)' || true)"
-    assert_eq "" "$sql_client_dependencies" "SQL client libraries linked statically"
+    sql_dependencies="$(ldd "$TMP_DIR/db_test")"
+    if ! grep -q 'libsqlite3\.so' <<<"$sql_dependencies"; then
+        echo "FAIL: missing dynamic SQLite dependency"
+        exit 1
+    fi
+    if grep -q -- '-DO_HAS_MYSQL' "$TMP_DIR/db_build.log" &&
+        ! grep -Eq 'lib(mysqlclient|mariadb)\.so' <<<"$sql_dependencies"; then
+        echo "FAIL: missing dynamic MySQL dependency"
+        exit 1
+    fi
+    if grep -q -- '-DO_HAS_POSTGRES' "$TMP_DIR/db_build.log" &&
+        ! grep -q 'libpq\.so' <<<"$sql_dependencies"; then
+        echo "FAIL: missing dynamic PostgreSQL dependency"
+        exit 1
+    fi
 fi
+echo "PASS: SQL client libraries linked dynamically"
 out_db="$("$TMP_DIR/db_test")"
 expected_db=$'true\n2\n2\nrows=[{"id":1,"name":"Aaron","age":28},{"id":2,"name":"Jasper\'s","age":31}]\nfalse\nfalse'
 assert_eq "$expected_db" "$out_db" "database connection library (SQLite + MySQL driver)"

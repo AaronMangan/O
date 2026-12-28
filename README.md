@@ -9,11 +9,10 @@ For the language reference and guides, see [documentation](./documentation/READM
 - A C++17 compiler (`clang++` or `g++`)
 - `make`
 - For programs importing `Lib.Http`: libcurl headers and library, and POSIX sockets
-- For programs importing `Lib.Regex`: PCRE2 8-bit headers and static archive (`libpcre2-8.a`)
-- For programs importing `Lib.Db`: SQLite static archive; optional MySQL and
-  PostgreSQL backends require their client development files and static
-  archives, plus `mysql_config` and `pkg-config`. Transitive client
-  dependencies may remain dynamic.
+- For programs importing `Lib.Regex`: PCRE2 8-bit headers and shared library
+- For database programs: SQLite headers and shared library; optional MySQL and
+  PostgreSQL backends require their client development files and shared
+  libraries, plus `mysql_config` and `pkg-config`.
 - For the end-to-end tests: the `curl` command
 
 ## Building the Compiler
@@ -154,11 +153,9 @@ function main() {
 
 Import `Lib.Db` (`lib/db.o`) to connect to **MySQL**, **SQLite**, or
 **PostgreSQL** databases:
-`oc` statically links detected client libraries from their `.a` archives, so
-the database client itself is not needed on the machine running the executable.
-Some transitive dependencies (for example TLS libraries) can remain dynamic.
-Install the corresponding development packages and static archives on the
-machine compiling the O program.
+`oc` dynamically links detected client libraries. Install their development
+packages on the compiling machine and the shared libraries on the machine
+running the executable.
 
 ```o
 use Lib.Database;
@@ -213,10 +210,9 @@ Import `Lib.Math` (`lib/math.o`) for standard math constants and functions:
 
 Import `Lib.Regex` for PCRE2 regular-expression matching, captures, replacement,
 splitting, and literal escaping. Programs using it require PCRE2 headers and
-the static archive; `oc` links PCRE2 into the executable, so it is not needed
-on the machine running that program. On macOS, install it with `brew install pcre2`.
-When compiling `--emit-cpp` output yourself, link it with the
-`libpcre2-8.a` archive.
+the shared library; PCRE2 must also be available when running the executable.
+On macOS, install it with `brew install pcre2`. When compiling `--emit-cpp`
+output yourself, link it with `-lpcre2-8`.
 See the [standard library guide](./documentation/standard-library.md#regular-expressions--libregex)
 for the API and supported options.
 

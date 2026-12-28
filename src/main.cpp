@@ -234,90 +234,39 @@ std::vector<fs::path> pathsFromFlags(const std::string& flags,
     return paths;
 }
 
-void replaceLinkFlagWithArchive(std::string& flags,
-                                const std::string& linkFlag,
-                                const fs::path& archive) {
-    if (archive.empty()) return;
-    std::istringstream input(flags);
-    std::ostringstream output;
-    std::string flag;
-    bool first = true;
-    while (input >> flag) {
-        if (flag == linkFlag) flag = archive.string();
-        if (!first) output << ' ';
-        output << flag;
-        first = false;
-    }
-    flags = output.str();
+void appendLibraryDirectory(std::string& flags, const fs::path& dir) {
+    if (!fs::is_directory(dir)) return;
+    flags += " " + shellQuote("-L" + dir.string());
+    flags += " " + shellQuote("-Wl,-rpath," + dir.string());
 }
 
-void appendStaticClientLinkFlags(std::string& extraFlags,
-                                 const fs::path& archive,
-                                 const std::string& linkMetadata,
-                                 const std::string& dynamicLibraryFlag,
-                                 const std::string& staticFallback,
-                                 const std::string& clientName) {
-#if defined(__APPLE__)
-    (void)staticFallback;
-#endif
-    if (linkMetadata.empty()) {
-        throw std::runtime_error("Could not read " + clientName +
-                                 " linker metadata needed for static linking");
-    }
-
-    std::istringstream input(linkMetadata);
-    std::vector<std::string> dependencies;
-    std::string flag;
-    bool foundLibraryFlag = false;
-    while (input >> flag) {
-        if (flag == dynamicLibraryFlag) {
-            foundLibraryFlag = true;
-        } else {
-            dependencies.push_back(flag);
-        }
-    }
-    if (!foundLibraryFlag) {
-        throw std::runtime_error(clientName +
-                                 " linker metadata did not include " +
-                                 dynamicLibraryFlag);
-    }
-
-    if (!archive.empty()) {
-        extraFlags += " " + shellQuote(archive.string());
-    } else {
-#if defined(__APPLE__)
-        throw std::runtime_error("Static " + clientName +
-                                 " archive was not found");
+void appendSharedLibrary(std::string& flags, const std::string& library) {
+#if defined(__linux__)
+    flags += " " + shellQuote("-l:lib" + library + ".so");
 #else
-        extraFlags += " " + staticFallback;
+    flags += " " + shellQuote("-l" + library);
 #endif
-    }
-    for (const auto& dependency : dependencies) {
-        extraFlags += " " + shellQuote(dependency);
-#if defined(__APPLE__)
-        if (dependency.rfind("-L", 0) == 0 && dependency.size() > 2) {
-            extraFlags += " " + shellQuote("-Wl,-rpath," + dependency.substr(2));
-        }
-#endif
-    }
-#if defined(__APPLE__)
-    const std::vector<fs::path> homebrewDependencyDirs = {
-        "/opt/homebrew/opt/openssl@4/lib",
-        "/opt/homebrew/opt/openssl@3/lib",
-        "/opt/homebrew/opt/zstd/lib",
-        "/opt/homebrew/opt/zlib-ng-compat/lib",
-        "/usr/local/opt/openssl@4/lib",
-        "/usr/local/opt/openssl@3/lib",
-        "/usr/local/opt/zstd/lib",
-        "/usr/local/opt/zlib-ng-compat/lib"
-    };
-    for (const auto& dir : homebrewDependencyDirs) {
-        if (fs::is_directory(dir)) {
-            extraFlags += " " + shellQuote("-L" + dir.string()) +
-                          " " + shellQuote("-Wl,-rpath," + dir.string());
+}
+
+void appendDynamicLinkFlags(std::string& flags, const std::string& metadata,
+                            const std::vector<std::string>& libraries,
+                            const std::string& name) {
+    std::istringstream input(metadata);
+    std::string flag;
+    bool found = false;
+    while (input >> flag) {
+        if (!found && flag.rfind("-l", 0) == 0 &&
+            std::find(libraries.begin(), libraries.end(), flag.substr(2)) != libraries.end()) {
+            found = true;
+            appendSharedLibrary(flags, flag.substr(2));
+        } else if (flag.rfind("-L", 0) == 0 && flag.size() > 2) {
+            appendLibraryDirectory(flags, flag.substr(2));
         }
     }
-#endif
+    if (!found) {
+        throw std::runtime_error("Could not find a supported library in " + name +
+                                 " dynamic linker metadata");
+    }
 }
 
 } // namespace
@@ -455,8 +404,14 @@ int main(int argc, char** argv) {
         }
 
         std::string extraFlags;
+#if defined(__APPLE__)
+        std::vector<std::vector<std::string>> requiredSharedLibraries;
+#endif
         if (withHttp) {
-            extraFlags += " -lcurl";
+            appendSharedLibrary(extraFlags, "curl");
+#if defined(__APPLE__)
+            requiredSharedLibraries.push_back({"libcurl"});
+#endif
         }
         if (withRegex) {
             std::vector<fs::path> pcre2Headers = {
@@ -481,37 +436,12 @@ int main(int argc, char** argv) {
             }
 
             fs::path pcre2Prefix = pcre2Header.parent_path().parent_path();
-            std::vector<fs::path> pcre2Archives = {
-                pcre2Prefix / "lib/libpcre2-8.a",
-                pcre2Prefix / "lib64/libpcre2-8.a",
-                "/opt/homebrew/opt/pcre2/lib/libpcre2-8.a",
-                "/usr/local/opt/pcre2/lib/libpcre2-8.a",
-                "/opt/homebrew/lib/libpcre2-8.a",
-                "/usr/local/lib/libpcre2-8.a",
-                "/usr/lib/libpcre2-8.a",
-                "/usr/lib64/libpcre2-8.a",
-                "/usr/lib/x86_64-linux-gnu/libpcre2-8.a",
-                "/usr/lib/aarch64-linux-gnu/libpcre2-8.a",
-                "/usr/lib/arm-linux-gnueabihf/libpcre2-8.a",
-                "/usr/lib/riscv64-linux-gnu/libpcre2-8.a"
-            };
-            fs::path pcre2Archive;
-            for (const auto& candidate : pcre2Archives) {
-                if (fs::exists(candidate)) {
-                    pcre2Archive = candidate;
-                    break;
-                }
-            }
-            if (!pcre2Archive.empty()) {
-                extraFlags += " " + shellQuote(pcre2Archive.string());
-            } else {
+            appendLibraryDirectory(extraFlags, pcre2Prefix / "lib");
+            appendLibraryDirectory(extraFlags, pcre2Prefix / "lib64");
+            appendSharedLibrary(extraFlags, "pcre2-8");
 #if defined(__APPLE__)
-                throw std::runtime_error(
-                    "Lib.Regex requires the static PCRE2 archive libpcre2-8.a");
-#else
-                extraFlags += " -Wl,-Bstatic -lpcre2-8 -Wl,-Bdynamic";
+            requiredSharedLibraries.push_back({"libpcre2-8"});
 #endif
-            }
             extraFlags += " -I" + shellQuote(pcre2Header.parent_path().string());
         }
         if (cppCode.find("o_db_connect") != std::string::npos) {
@@ -522,39 +452,17 @@ int main(int argc, char** argv) {
                 "/usr/local/include/sqlite3.h",
                 "/usr/include/sqlite3.h"
             });
-            std::vector<fs::path> sqliteArchives = {
-                "/opt/homebrew/opt/sqlite/lib/libsqlite3.a",
-                "/usr/local/opt/sqlite/lib/libsqlite3.a",
-                "/opt/homebrew/lib/libsqlite3.a",
-                "/usr/local/lib/libsqlite3.a",
-                "/usr/lib/libsqlite3.a",
-                "/usr/lib64/libsqlite3.a",
-                "/usr/lib/x86_64-linux-gnu/libsqlite3.a",
-                "/usr/lib/aarch64-linux-gnu/libsqlite3.a",
-                "/usr/lib/arm-linux-gnueabihf/libsqlite3.a",
-                "/usr/lib/riscv64-linux-gnu/libsqlite3.a"
-            };
             if (!sqliteHeader.empty()) {
                 fs::path prefix = sqliteHeader.parent_path().parent_path();
-                sqliteArchives.insert(sqliteArchives.begin(), {
-                    prefix / "lib/libsqlite3.a",
-                    prefix / "lib64/libsqlite3.a"
-                });
+                appendLibraryDirectory(extraFlags, prefix / "lib");
+                appendLibraryDirectory(extraFlags, prefix / "lib64");
                 extraFlags += " -I" + shellQuote(sqliteHeader.parent_path().string());
             }
-            fs::path sqliteArchive = findExistingPath(sqliteArchives);
             extraFlags += " -DO_HAS_SQLITE";
-            if (!sqliteArchive.empty()) {
-                extraFlags += " " + shellQuote(sqliteArchive.string());
-            } else {
+            appendSharedLibrary(extraFlags, "sqlite3");
 #if defined(__APPLE__)
-                throw std::runtime_error(
-                    "Lib.Db requires the static SQLite archive libsqlite3.a");
-#else
-                extraFlags += " -Wl,-Bstatic -lsqlite3 -Wl,-Bdynamic";
+            requiredSharedLibraries.push_back({"libsqlite3"});
 #endif
-            }
-            extraFlags += " -lm";
 
             std::string mysqlIncludeFlags =
                 captureCommandOutput("mysql_config --include 2>/dev/null");
@@ -574,27 +482,13 @@ int main(int argc, char** argv) {
             if (!mysqlHeader.empty()) {
                 std::string mysqlLinkMetadata =
                     captureCommandOutput("mysql_config --libs 2>/dev/null");
-                std::vector<fs::path> mysqlArchives = {
-                    "/opt/homebrew/opt/mysql-client/lib/libmysqlclient.a",
-                    "/opt/homebrew/opt/mysql/lib/libmysqlclient.a",
-                    "/usr/local/opt/mysql-client/lib/libmysqlclient.a",
-                    "/usr/local/opt/mysql/lib/libmysqlclient.a",
-                    "/opt/homebrew/lib/libmysqlclient.a",
-                    "/usr/local/lib/libmysqlclient.a",
-                    "/usr/lib/libmysqlclient.a",
-                    "/usr/lib64/libmysqlclient.a",
-                    "/usr/lib/x86_64-linux-gnu/libmysqlclient.a",
-                    "/usr/lib/aarch64-linux-gnu/libmysqlclient.a"
-                };
-                for (const auto& libDir : pathsFromFlags(mysqlLinkMetadata, "-L")) {
-                    mysqlArchives.push_back(libDir / "libmysqlclient.a");
-                }
-                fs::path mysqlArchive = findExistingPath(mysqlArchives);
                 extraFlags += " -DO_HAS_MYSQL -I" +
                               shellQuote(mysqlHeader.parent_path().string());
-                appendStaticClientLinkFlags(
-                    extraFlags, mysqlArchive, mysqlLinkMetadata, "-lmysqlclient",
-                    " -Wl,-Bstatic -lmysqlclient -Wl,-Bdynamic", "MySQL");
+                appendDynamicLinkFlags(extraFlags, mysqlLinkMetadata,
+                                       {"mysqlclient", "mariadb"}, "MySQL");
+#if defined(__APPLE__)
+                requiredSharedLibraries.push_back({"libmysqlclient", "libmariadb"});
+#endif
             }
 
             fs::path libpqPcFile = findExistingPath({
@@ -642,50 +536,13 @@ int main(int argc, char** argv) {
             if (!postgresHeader.empty()) {
                 std::string postgresLinkMetadata =
                     captureCommandOutput(pkgConfigPrefix +
-                                         "pkg-config --static --libs libpq 2>/dev/null");
-                std::vector<fs::path> postgresLibraryDirs =
-                    pathsFromFlags(postgresLinkMetadata, "-L");
-                postgresLibraryDirs.insert(postgresLibraryDirs.begin(), {
-                    "/opt/homebrew/opt/libpq/lib",
-                    "/usr/local/opt/libpq/lib"
-                });
-                std::vector<fs::path> postgresOAuthArchives;
-                std::vector<fs::path> postgresCommonArchives;
-                for (const auto& libDir : postgresLibraryDirs) {
-                    postgresOAuthArchives.push_back(libDir / "libpq-oauth.a");
-                    postgresCommonArchives.push_back(libDir / "libpgcommon_shlib.a");
-                }
-                replaceLinkFlagWithArchive(
-                    postgresLinkMetadata, "-lpq-oauth",
-                    findExistingPath(postgresOAuthArchives));
-                replaceLinkFlagWithArchive(
-                    postgresLinkMetadata, "-lpgcommon",
-                    findExistingPath(postgresCommonArchives));
-                std::string pgConfigLib =
-                    trimOutput(captureCommandOutput(
-                        pgConfigCommand + " --libdir 2>/dev/null"));
-                std::vector<fs::path> postgresArchives = {
-                    "/opt/homebrew/opt/libpq/lib/libpq.a",
-                    "/opt/homebrew/lib/libpq.a",
-                    "/usr/local/opt/libpq/lib/libpq.a",
-                    "/usr/local/lib/libpq.a",
-                    "/usr/lib/libpq.a",
-                    "/usr/lib64/libpq.a",
-                    "/usr/lib/x86_64-linux-gnu/libpq.a",
-                    "/usr/lib/aarch64-linux-gnu/libpq.a"
-                };
-                if (!pgConfigLib.empty()) {
-                    postgresArchives.emplace_back(fs::path(pgConfigLib) / "libpq.a");
-                }
-                for (const auto& libDir : pathsFromFlags(postgresLinkMetadata, "-L")) {
-                    postgresArchives.push_back(libDir / "libpq.a");
-                }
-                fs::path postgresArchive = findExistingPath(postgresArchives);
+                                         "pkg-config --libs libpq 2>/dev/null");
                 extraFlags += " -DO_HAS_POSTGRES -I" +
                               shellQuote(postgresHeader.parent_path().string());
-                appendStaticClientLinkFlags(
-                    extraFlags, postgresArchive, postgresLinkMetadata, "-lpq",
-                    " -Wl,-Bstatic -lpq -Wl,-Bdynamic", "PostgreSQL");
+                appendDynamicLinkFlags(extraFlags, postgresLinkMetadata, {"pq"}, "PostgreSQL");
+#if defined(__APPLE__)
+                requiredSharedLibraries.push_back({"libpq"});
+#endif
             }
         }
 
@@ -704,6 +561,38 @@ int main(int argc, char** argv) {
             return 1;
         }
 
+#if defined(__APPLE__)
+        if (!requiredSharedLibraries.empty()) {
+            std::string dependencies = captureCommandOutput(
+                "otool -L " + shellQuote(outputPath) + " 2>/dev/null");
+            size_t firstLine = dependencies.find('\n');
+            dependencies = firstLine == std::string::npos ? "" : dependencies.substr(firstLine + 1);
+            for (const auto& alternatives : requiredSharedLibraries) {
+                bool found = false;
+                std::istringstream lines(dependencies);
+                std::string line;
+                while (std::getline(lines, line)) {
+                    if (line.find(".dylib") == std::string::npos) continue;
+                    if (std::any_of(alternatives.begin(), alternatives.end(),
+                                    [&line](const std::string& name) {
+                                        return line.find(name) != std::string::npos;
+                                    })) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    fs::remove(outputPath, ec);
+                    if (ec) {
+                        throw std::runtime_error("Could not remove executable after shared library "
+                                                 "verification failed: " + ec.message());
+                    }
+                    throw std::runtime_error("Executable is missing required shared library " +
+                                             alternatives.front() + " (or otool failed)");
+                }
+            }
+        }
+#endif
         if (verbose) {
             std::cout << "[oc] Compiled executable: " << outputPath << "\n";
         }
