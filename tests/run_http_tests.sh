@@ -18,8 +18,11 @@ use Lib.File;
 
 function main(string portFile) {
     HttpServer server = new HttpServer(0);
-    if (!writeFile(portFile, string(server.port()))) {
-        print "Could not write port file";
+    try {
+        File port = new File(portFile);
+        port.write(string(server.port()));
+    } catch (string error) {
+        print "Could not write port file: " + error;
         return;
     }
     HttpRequest first = server.accept();

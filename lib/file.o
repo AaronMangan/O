@@ -1,42 +1,10 @@
 /*
  * O Standard File Handling Library
  *
- * Usage: include "lib/file.o";
+ * Usage: use Lib.File;
  */
 
 namespace Lib.File;
-
-function readFile(string path) : string {
-    return o_file_read(path);
-}
-
-function writeFile(string path, string content) : boolean {
-    return o_file_write(path, content);
-}
-
-function appendFile(string path, string content) : boolean {
-    return o_file_append(path, content);
-}
-
-function readLines(string path) : array {
-    return o_file_read_lines(path);
-}
-
-function writeLines(string path, array lines) : boolean {
-    return o_file_write_lines(path, lines);
-}
-
-function fileExists(string path) : boolean {
-    return o_file_exists(path);
-}
-
-function deleteFile(string path) : boolean {
-    return o_file_delete(path);
-}
-
-function fileSize(string path) : integer {
-    return o_file_size(path);
-}
 
 class File {
     public string path = "";
@@ -66,17 +34,23 @@ class File {
     }
 
     method self write(string content) {
-        o_file_write(this.path, content);
+        if (!o_file_write(this.path, content)) {
+            throw "Could not write file: " + this.path;
+        }
         return this;
     }
 
     method self append(string content) {
-        o_file_append(this.path, content);
+        if (!o_file_append(this.path, content)) {
+            throw "Could not append file: " + this.path;
+        }
         return this;
     }
 
     method self writeLines(array lines) {
-        o_file_write_lines(this.path, lines);
+        if (!o_file_write_lines(this.path, lines)) {
+            throw "Could not write file: " + this.path;
+        }
         return this;
     }
 

@@ -288,6 +288,9 @@ std::string CodeGenerator::inferExprType(
             if (fnVar->name == "o_regex_replace" || fnVar->name == "o_regex_escape")
                 return "std::string";
             if (fnVar->name == "o_env_load") return "OArrayPtr";
+            if (fnVar->name == "o_env_get") return "std::string";
+            if (fnVar->name == "o_env_has") return "bool";
+            if (fnVar->name == "o_env_overwrite") return "void";
             if (fnVar->name == "o_file_read") return "std::string";
             if (fnVar->name == "o_math_sqrt" || fnVar->name == "o_math_pow" ||
                 fnVar->name == "o_math_sin" || fnVar->name == "o_math_cos" ||
@@ -474,10 +477,13 @@ std::string CodeGenerator::inferBlockReturnType(
 void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool withHttp,
                                  bool withJson, bool withRegex, bool withEnv) const {
     out << "#include <algorithm>\n"
+        << "#include <cerrno>\n"
         << "#include <cctype>\n"
         << "#include <chrono>\n"
         << "#include <cmath>\n"
         << "#include <cstdio>\n"
+        << "#include <cstdlib>\n"
+        << "#include <cstring>\n"
         << "#include <ctime>\n"
         << "#include <exception>\n"
         << "#include <filesystem>\n"
@@ -977,12 +983,14 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "    std::ofstream out(path, std::ios::binary | std::ios::trunc);\n"
         << "    if (!out) return false;\n"
         << "    out << content;\n"
+        << "    out.close();\n"
         << "    return out.good();\n"
         << "}\n"
         << "inline bool o_file_append(const std::string& path, const std::string& content) {\n"
         << "    std::ofstream out(path, std::ios::binary | std::ios::app);\n"
         << "    if (!out) return false;\n"
         << "    out << content;\n"
+        << "    out.close();\n"
         << "    return out.good();\n"
         << "}\n"
         << "inline OArrayPtr o_file_read_lines(const std::string& path) {\n"
@@ -1004,6 +1012,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
         << "            out << o_to_string(lines->items[i]) << \"\\n\";\n"
         << "        }\n"
         << "    }\n"
+        << "    out.close();\n"
         << "    return out.good();\n"
         << "}\n"
         << "inline bool o_file_exists(const std::string& path) {\n"

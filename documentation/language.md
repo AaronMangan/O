@@ -187,7 +187,14 @@ In decreasing precedence, the parser recognizes:
 Parentheses group expressions. `+`, `-`, `*`, and `/` use the generated C++
 numeric behavior; `/` on integers is integer division. There is no `%`
 operator; `Lib.Math.mod` supplies integer remainder. `&&` and `||` use C++
-short-circuit evaluation. The conditional `? :` selects a branch.
+short-circuit evaluation. The conditional `? :` evaluates only the selected
+branch and can be used in a `print` statement:
+
+```o
+print (x strictly is y) ? "EQUAL" : "UNEQUAL";
+```
+
+`strictly is` is an alias for `===` in the repository's `config.json`.
 
 Equality `==` compares matching types and permits numeric comparisons between
 integer and float; booleans are not treated as numbers by this comparison.

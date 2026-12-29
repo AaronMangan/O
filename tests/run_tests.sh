@@ -96,6 +96,10 @@ assert_eq "$expected_aliases" "$out_aliases" "config.json aliases"
 
 # 3. Test strings (" hard literal vs ' and ` @-interpolation) & ternary / ??
 cat > "$TMP_DIR/strings_ops.o" <<'EOF'
+function unexpectedBranch() : string {
+    throw "unexpected ternary branch";
+}
+
 function main() {
     set name = "O";
     print "Literal @name";
@@ -107,6 +111,12 @@ function main() {
     set x = 10;
     set label = x > 5 ? "big" : "small";
     print label;
+    print (x strictly is 10) ? "EQUAL" : "UNEQUAL";
+    print (x strictly is "10") ? "EQUAL" : "UNEQUAL";
+    print x === 10 ? "equal" : "unequal";
+    print (x strictly is 10) ? "selected" : unexpectedBranch();
+    print (x strictly is 9) ? unexpectedBranch() : "fallback";
+    print (x strictly is 9) ? "wrong" : (x strictly is 10) ? "nested" : "wrong";
 
     set maybe = null;
     set fallback = maybe ?? "default";
@@ -116,7 +126,7 @@ EOF
 
 "$OC" "$TMP_DIR/strings_ops.o" -c config.json -o "$TMP_DIR/strings_ops"
 out_strings="$("$TMP_DIR/strings_ops")"
-expected_strings=$'Literal @name\nSingle O\nBacktick O!\nEscaped @name\nCount: 42\nbig\ndefault'
+expected_strings=$'Literal @name\nSingle O\nBacktick O!\nEscaped @name\nCount: 42\nbig\nEQUAL\nUNEQUAL\nequal\nselected\nfallback\nnested\ndefault'
 assert_eq "$expected_strings" "$out_strings" "strings and ternary/coalesce"
 
 # 4. Test OOP (class, constructor, fields, methods, this, new)
@@ -978,27 +988,72 @@ include "$(pwd)/lib/file.o";
 
 function main() {
     string p = "$TMP_DIR/sample.txt";
-    print fileExists(p);
-    print writeFile(p, "Hello");
-    print appendFile(p, " World");
-    print fileExists(p);
-    print fileSize(p);
-    print readFile(p);
+    File sample = new File(p);
+    print sample.getPath() == p;
+    print sample.exists();
+    sample.write("Hello").append(" World");
+    print sample.exists();
+    print sample.size();
+    print sample.readAll();
 
     File f = new File("$TMP_DIR/lines.txt").writeLines(["one", "two", "three"]);
     array lines = f.readLines();
     print \`lines=@lines\`;
     print f.readAll();
     print f.remove();
-    print deleteFile(p);
-    print fileExists(p);
+    print sample.remove();
+    print sample.exists();
+
+    File bad = new File("$TMP_DIR/missing/output.txt");
+    try {
+        bad.write("x");
+    } catch (string error) {
+        print error == "Could not write file: $TMP_DIR/missing/output.txt";
+    }
+    try {
+        bad.append("x");
+    } catch (string error) {
+        print error == "Could not append file: $TMP_DIR/missing/output.txt";
+    }
+    try {
+        bad.writeLines(["x"]);
+    } catch (string error) {
+        print error == "Could not write file: $TMP_DIR/missing/output.txt";
+    }
 }
 EOF
 
 "$OC" "$TMP_DIR/file_test.o" -c config.json -o "$TMP_DIR/file_test"
 out_file="$("$TMP_DIR/file_test")"
-expected_file=$'false\ntrue\ntrue\ntrue\n11\nHello World\nlines=["one","two","three"]\none\ntwo\nthree\n\ntrue\ntrue\nfalse'
+expected_file=$'true\nfalse\ntrue\n11\nHello World\nlines=["one","two","three"]\none\ntwo\nthree\n\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue'
 assert_eq "$expected_file" "$out_file" "file handling standard library (lib/file.o)"
+
+if [ -c /dev/full ]; then
+    cat > "$TMP_DIR/file_full.o" <<'EOF'
+use Lib.File;
+
+function main() {
+    File full = new File("/dev/full");
+    try {
+        full.write("x");
+    } catch (string error) {
+        print error == "Could not write file: /dev/full";
+    }
+    try {
+        full.append("x");
+    } catch (string error) {
+        print error == "Could not append file: /dev/full";
+    }
+    try {
+        full.writeLines(["x"]);
+    } catch (string error) {
+        print error == "Could not write file: /dev/full";
+    }
+}
+EOF
+    "$OC" "$TMP_DIR/file_full.o" -c config.json -o "$TMP_DIR/file_full"
+    assert_eq $'true\ntrue\ntrue' "$("$TMP_DIR/file_full")" "file write failures on close"
+fi
 
 # 27. Test namespaces and 'use' imports (qualified, aliased, and collision-free)
 mkdir -p "$TMP_DIR/NsPkg"

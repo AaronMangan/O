@@ -358,19 +358,17 @@ Import `Lib.File` (`lib/file.o`) to read, write, append, and manage files:
 use Lib.File;
 
 function main() {
-    // Procedural API
-    writeFile("notes.txt", "Hello");
-    appendFile("notes.txt", ", O!");
-    print readFile("notes.txt");
+    File notes = new File("notes.txt");
+    notes.write("Hello").append(", O!");
+    print notes.readAll();
 
-    // OOP API (supports chaining)
     File f = new File("lines.txt").writeLines(["alpha", "beta"]);
     print f.readAll();
     print f.readLines();
     print f.exists();
     print f.size();
     f.remove();
-    deleteFile("notes.txt");
+    notes.remove();
 }
 ```
 

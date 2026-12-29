@@ -90,6 +90,20 @@ O array keyed by environment-variable name. Access values with string keys,
 such as `config["DB_HOST"]`; missing keys return `null`. It does not modify
 the process environment or interpolate references to other variables.
 
+`get(key) : string` reads a variable from the process environment. It returns
+an empty string for a variable set to an empty value and raises a runtime error
+for an unset variable or an invalid name (empty, containing `=`, or containing
+a NUL character). Values returned by `loadEnv` are not available through
+`get` unless they were also set in the process environment.
+
+`has(key) : boolean` reports whether a process environment variable exists,
+including variables with empty values. `overwrite(key, value)` changes an
+existing process environment variable; it raises a runtime error if the
+variable is missing, the name is invalid, the value contains a NUL character,
+or the operating system cannot update it. These changes apply to the current
+process and its future child processes, not the parent shell. `has` and
+`overwrite` use the same name validation as `get`.
+
 The parser accepts `KEY=VALUE` lines and an optional `export ` prefix. Blank
 lines and lines beginning with `#` are ignored. Keys must start with a letter
 or underscore and contain only letters, digits, or underscores. Unquoted
@@ -279,33 +293,32 @@ connections, and concurrent handling are not implemented.
 
 ## Files — `Lib.File`
 
-| Function | Description |
+Use `new File(path)` to access a file:
+
+| Method | Description |
 | --- | --- |
-| `readFile(path) : string` | Read the entire file; failure to open raises a runtime error. |
-| `writeFile(path, content) : boolean` | Replace file contents. |
-| `appendFile(path, content) : boolean` | Append content. |
-| `readLines(path) : array` | Read lines without their newline terminators; failure to open raises a runtime error. |
-| `writeLines(path, lines) : boolean` | Replace with one text-converted item per line. |
-| `fileExists(path) : boolean` | Test path existence. |
-| `deleteFile(path) : boolean` | Remove a path. |
-| `fileSize(path) : integer` | Size in bytes; `-1` on error. |
+| `getPath() : string` | Return the file path. |
+| `readAll() : string` | Read the entire file. |
+| `readLines() : array` | Read lines without their newline terminators. |
+| `write(content) : self` | Replace file contents. |
+| `append(content) : self` | Append content, creating the file if needed. |
+| `writeLines(lines) : self` | Replace with one text-converted item per line. |
+| `exists() : boolean` | Test path existence. |
+| `remove() : boolean` | Remove a path. |
+| `size() : integer` | Size in bytes; `-1` on error. |
 
-All path and content arguments above are strings except `lines`, which is an
-array. Write/append operations return false on failure.
-
-`new File(path)` provides `getPath()`, `exists()`, `size()`, `readAll()`,
-`readLines()`, and `remove()`. `write(content)`, `append(content)`, and
-`writeLines(lines)` return the same `File` for chaining; unlike the
-procedural functions, those chainable methods do **not** report their write
-result. Use the boolean procedural functions when the result matters.
+`write`, `append`, and `writeLines` return the same `File` for chaining.
+Failure to open a file for reading and write failures raise runtime errors.
+The former standalone file functions have been removed; use these instance
+methods instead.
 
 ```o
 use Lib.File;
 
 function main() {
-    if (writeFile("notes.txt", "Hello")) {
-        print readFile("notes.txt");
-    }
+    File notes = new File("notes.txt");
+    notes.write("Hello");
+    print notes.readAll();
 }
 ```
 

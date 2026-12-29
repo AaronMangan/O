@@ -43,6 +43,39 @@ inline bool o_env_valid_key(const std::string& key) {
     return true;
 }
 
+inline void o_env_validate_process_key(const std::string& key) {
+    if (key.empty() || key.find('=') != std::string::npos ||
+        key.find('\0') != std::string::npos) {
+        throw std::runtime_error("Invalid environment variable name");
+    }
+}
+
+inline std::string o_env_get(const std::string& key) {
+    o_env_validate_process_key(key);
+    const char* value = std::getenv(key.c_str());
+    if (!value) throw std::runtime_error("Environment variable not found: " + key);
+    return value;
+}
+
+inline bool o_env_has(const std::string& key) {
+    o_env_validate_process_key(key);
+    return std::getenv(key.c_str()) != nullptr;
+}
+
+inline void o_env_overwrite(const std::string& key, const std::string& value) {
+    o_env_validate_process_key(key);
+    if (value.find('\0') != std::string::npos) {
+        throw std::runtime_error("Environment variable value cannot contain a NUL character");
+    }
+    if (!std::getenv(key.c_str())) {
+        throw std::runtime_error("Environment variable not found: " + key);
+    }
+    if (::setenv(key.c_str(), value.c_str(), 1) != 0) {
+        throw std::runtime_error("Could not overwrite environment variable " + key +
+                                 ": " + std::strerror(errno));
+    }
+}
+
 inline std::string o_env_parse_value(const std::string& source, size_t line) {
     std::string value = o_env_trim_left(source);
     if (value.empty()) return "";
