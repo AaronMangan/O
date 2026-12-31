@@ -952,9 +952,17 @@ elif command -v ldd >/dev/null 2>&1; then
     fi
 fi
 echo "PASS: SQL client libraries linked dynamically"
-out_db="$(DB_DRIVER=sqlite DB_NAME=:memory: "$TMP_DIR/db_test")"
+out_db="$(env -u DB_HOST -u DB_PORT -u DB_USER -u DB_PASSWORD \
+    DB_DRIVER=sqlite DB_NAME=:memory: "$TMP_DIR/db_test")"
 expected_db=$'true\n2\n2\n2\nrows=[{"id":1,"name":"Aaron","age":28},{"id":2,"name":"Jasper\'s","age":31}]\nfalse\ntrue'
 assert_eq "$expected_db" "$out_db" "database singleton sharing, SQLite, and reconnect"
+out_db_file="$(env -u DB_HOST -u DB_PORT -u DB_USER -u DB_PASSWORD \
+    DB_DRIVER=sqlite3 DB_NAME="$TMP_DIR/test.sqlite" "$TMP_DIR/db_test")"
+assert_eq "$expected_db" "$out_db_file" "sqlite3 file-backed database"
+if [ ! -f "$TMP_DIR/test.sqlite" ]; then
+    echo "FAIL: SQLite database file was not created"
+    exit 1
+fi
 
 cat > "$TMP_DIR/db_config_test.o" <<'EOF'
 use Lib.Database;
@@ -977,7 +985,7 @@ assert_eq "Environment variable not found: DB_DRIVER" "$out_db_missing" "missing
 out_db_port="$(DB_DRIVER=mysql DB_NAME=app DB_HOST=localhost DB_PORT=65536 "$TMP_DIR/db_config_test")"
 assert_eq "DB_PORT must be between 1 and 65535" "$out_db_port" "invalid database port"
 out_db_invalid="$(DB_DRIVER=invalid DB_NAME=app "$TMP_DIR/db_config_test")"
-assert_eq $'false\nUnsupported SQL driver: invalid' "$out_db_invalid" "unsupported database driver"
+assert_eq "Unsupported DB_DRIVER: invalid" "$out_db_invalid" "unsupported database driver"
 
 cat > "$TMP_DIR/db_retry_test.o" <<'EOF'
 use Lib.Database;

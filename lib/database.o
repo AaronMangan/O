@@ -74,17 +74,28 @@ singleton class Database {
      * Constructs a new Database instance and initializes the connection.
      */
     function constructor() {
+        // Load database configuration from environment variables.
         Environment environment = new Environment();
+
         this.driver = environment.get("DB_DRIVER");
         this.database = environment.get("DB_NAME");
-        if (this.driver == "mysql" || this.driver == "postgres" || this.driver == "postgresql") {
-            this.host = environment.get("DB_HOST");
-            this.port = integer(environment.get("DB_PORT"));
-            if (this.port < 1 || this.port > 65535) {
-                throw "DB_PORT must be between 1 and 65535";
+        
+        match (this.driver) {
+            "mysql", "postgres", "postgresql" => {
+                this.host = environment.get("DB_HOST");
+                this.port = integer(environment.get("DB_PORT"));
+                if (this.port < 1 || this.port > 65535) {
+                    throw "DB_PORT must be between 1 and 65535";
+                }
+                this.user = environment.get("DB_USER");
+                this.password = environment.get("DB_PASSWORD");
+            },
+            "sqlite", "sqlite3" => {
+                // SQLite uses DB_NAME as its database path and needs no server settings.
+            },
+            default => {
+                throw "Unsupported DB_DRIVER: " + this.driver;
             }
-            this.user = environment.get("DB_USER");
-            this.password = environment.get("DB_PASSWORD");
         }
         this.open();
     }
@@ -94,9 +105,14 @@ singleton class Database {
      * @return self The current Database instance.
      */
     method self connect() {
-        if (!this.connected) {
-            this.open();
+        try {
+            if (!this.connected) {
+                this.open();
+            }
+        } catch (string err) {
+            this.lastError = err;
         }
+
         return this;
     }
 

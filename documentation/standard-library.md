@@ -358,7 +358,7 @@ process variables using `Environment.get()` and attempts to connect:
 
 Set these in the process environment before first construction; `.env` files
 loaded into `Environment.values` are not automatically exported. Missing
-variables and invalid ports raise errors. An unsupported driver or connection
+variables, invalid ports, and unsupported drivers raise errors. A connection
 failure instead leaves the instance disconnected: check `isConnected()` and
 `getLastError()`.
 After `close()`, `connect()` reconnects using the stored settings; calling it
