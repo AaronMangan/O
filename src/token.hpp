@@ -24,6 +24,7 @@ enum class TokenType {
     KW_MATCH,
     KW_DEFAULT,
     KW_CLASS,
+    KW_SINGLETON,
     KW_NEW,
     KW_THIS,
     KW_TRUE,
@@ -123,6 +124,7 @@ inline std::string tokenTypeName(TokenType t) {
         case TokenType::KW_MATCH: return "match";
         case TokenType::KW_DEFAULT: return "default";
         case TokenType::KW_CLASS: return "class";
+        case TokenType::KW_SINGLETON: return "singleton";
         case TokenType::KW_NEW: return "new";
         case TokenType::KW_THIS: return "this";
         case TokenType::KW_TRUE: return "true";

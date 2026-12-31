@@ -747,10 +747,11 @@ SECOND=two
 EOF
 
 cat > "$TMP_DIR/key_value_loop.o" <<EOF
-use Lib.Env as Environment;
+use Lib.Env.Environment;
 
 function main() {
-    array environment = Environment.loadEnv("$TMP_DIR/environment.env");
+    Environment env = new Environment();
+    array environment = env.loadEnv("$TMP_DIR/environment.env");
     foreach (environment as key => value) {
         print key + " = " + value;
     }
@@ -885,12 +886,12 @@ if "$OC" "$TMP_DIR/unknown_type.o" -c config.json -o "$TMP_DIR/unknown_type" 2>/
 fi
 echo "PASS: unknown type rejected at compile time"
 
-# 24. Test Database Connection library (SQLite end-to-end + MySQL/Postgres driver diagnostics)
+# 24. Test the environment-configured Database singleton.
 cat > "$TMP_DIR/db_test.o" <<EOF
 include "$(pwd)/lib/database.o";
 
 function main() {
-    Database db = connectSQLite(":memory:");
+    Database db = new Database();
     print db.isConnected();
 
     db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, age INTEGER)");
@@ -899,6 +900,9 @@ function main() {
     db.executeParams("INSERT INTO users (name, age) VALUES (?, ?)", ["Jasper's", 31]);
     db.commit();
 
+    Database shared = new Database();
+    shared.connect();
+    print shared.query("SELECT COUNT(*) AS total FROM users")[0]["total"];
     print db.lastInsertId();
 
     array rows = db.queryParams("SELECT id, name, age FROM users WHERE age >= ? ORDER BY id", [28]);
@@ -906,10 +910,10 @@ function main() {
     print \`rows=@rows\`;
 
     db.close();
+    print shared.isConnected();
+    shared.connect();
     print db.isConnected();
-
-    Database mysqlDb = connectMySQL("127.0.0.1", 3306, "app", "root", "");
-    print mysqlDb.isConnected();
+    db.close();
 }
 EOF
 
@@ -948,9 +952,53 @@ elif command -v ldd >/dev/null 2>&1; then
     fi
 fi
 echo "PASS: SQL client libraries linked dynamically"
-out_db="$("$TMP_DIR/db_test")"
-expected_db=$'true\n2\n2\nrows=[{"id":1,"name":"Aaron","age":28},{"id":2,"name":"Jasper\'s","age":31}]\nfalse\nfalse'
-assert_eq "$expected_db" "$out_db" "database connection library (SQLite + MySQL driver)"
+out_db="$(DB_DRIVER=sqlite DB_NAME=:memory: "$TMP_DIR/db_test")"
+expected_db=$'true\n2\n2\n2\nrows=[{"id":1,"name":"Aaron","age":28},{"id":2,"name":"Jasper\'s","age":31}]\nfalse\ntrue'
+assert_eq "$expected_db" "$out_db" "database singleton sharing, SQLite, and reconnect"
+
+cat > "$TMP_DIR/db_config_test.o" <<'EOF'
+use Lib.Database;
+
+function main() {
+    try {
+        Database db = new Database();
+        print db.isConnected();
+        if (!db.isConnected()) {
+            print db.getLastError();
+        }
+    } catch (string error) {
+        print error;
+    }
+}
+EOF
+"$OC" "$TMP_DIR/db_config_test.o" -c config.json -o "$TMP_DIR/db_config_test"
+out_db_missing="$(env -u DB_DRIVER "$TMP_DIR/db_config_test")"
+assert_eq "Environment variable not found: DB_DRIVER" "$out_db_missing" "missing database configuration"
+out_db_port="$(DB_DRIVER=mysql DB_NAME=app DB_HOST=localhost DB_PORT=65536 "$TMP_DIR/db_config_test")"
+assert_eq "DB_PORT must be between 1 and 65535" "$out_db_port" "invalid database port"
+out_db_invalid="$(DB_DRIVER=invalid DB_NAME=app "$TMP_DIR/db_config_test")"
+assert_eq $'false\nUnsupported SQL driver: invalid' "$out_db_invalid" "unsupported database driver"
+
+cat > "$TMP_DIR/db_retry_test.o" <<'EOF'
+use Lib.Database;
+
+function main() {
+    try {
+        new Database();
+    } catch (string error) {
+        print error;
+    }
+    Environment environment = new Environment();
+    environment.overwrite("DB_DRIVER", "sqlite");
+    environment.overwrite("DB_NAME", ":memory:");
+    Database db = new Database();
+    print db.isConnected();
+    db.close();
+}
+EOF
+"$OC" "$TMP_DIR/db_retry_test.o" -c config.json -o "$TMP_DIR/db_retry_test"
+out_db_retry="$(DB_DRIVER=mysql DB_NAME=app DB_HOST=localhost DB_PORT=65536 "$TMP_DIR/db_retry_test")"
+assert_eq $'DB_PORT must be between 1 and 65535\ntrue' "$out_db_retry" "database configuration retry"
 
 # 25. Test Math Standard Library (lib/math.o)
 cat > "$TMP_DIR/math_test.o" <<EOF
@@ -1266,7 +1314,7 @@ function main() {
     print c2 ?? -1;
 
     // Database NULL roundtrip into nullable types
-    Database db = connectSQLite(":memory:");
+    Database db = new Database();
     db.execute("CREATE TABLE t (id INTEGER, note TEXT)");
     db.execute("INSERT INTO t (id, note) VALUES (NULL, NULL)");
     array rows = db.query("SELECT id, note FROM t");
@@ -1280,7 +1328,7 @@ function main() {
 EOF
 
 "$OC" "$TMP_DIR/nullable_test.o" -c config.json -o "$TMP_DIR/nullable_test"
-out_nullable="$("$TMP_DIR/nullable_test")"
+out_nullable="$(DB_DRIVER=sqlite DB_NAME=:memory: "$TMP_DIR/nullable_test")"
 expected_nullable=$'true\n99\ntrue\nnone\ntrue\ntrue\ntrue\n7\n42\n-1\ntrue\ntrue\nempty'
 assert_eq "$expected_nullable" "$out_nullable" "explicit nullable types (type?, ??, is null, DB NULL)"
 
@@ -1363,6 +1411,176 @@ if "$OC" "$TMP_DIR/bad_protected.o" -c config.json -o "$TMP_DIR/bad_protected" 2
     exit 1
 fi
 echo "PASS: protected member inaccessible from outside class"
+
+# 31. Singleton classes share state across imports and retry failed initialization.
+cat > "$TMP_DIR/singleton.env" <<'EOF'
+NAME=from-file
+EOF
+mkdir -p "$TMP_DIR/Shared"
+cat > "$TMP_DIR/Shared/Settings.o" <<'EOF'
+use Lib.Env.Environment;
+
+namespace Shared {
+    singleton class Settings {
+        public array values;
+        public integer changes = 0;
+
+        function constructor() {
+            print "initializing";
+            Environment environment = new Environment();
+            this.values = environment.loadEnv(environment.get("O_SINGLETON_ENV_PATH"));
+        }
+    }
+}
+EOF
+cat > "$TMP_DIR/singleton_worker.o" <<'EOF'
+namespace Workers;
+use Shared.Settings;
+
+class Worker {
+    public Shared.Settings settings;
+
+    function constructor() {
+        this.settings = new Shared.Settings();
+    }
+
+    function update() {
+        this.settings.changes += 1;
+        this.settings.values["NAME"] = "updated";
+    }
+}
+EOF
+cat > "$TMP_DIR/singleton_test.o" <<EOF
+use Lib.Env.Environment;
+use Shared.Settings as SharedSettings;
+include "$TMP_DIR/singleton_worker.o";
+
+namespace Other {
+    singleton class Settings {
+        public integer changes = 99;
+    }
+}
+
+singleton class Recursive {
+    function constructor() {
+        new Recursive();
+    }
+}
+
+singleton class Retry {
+    function constructor() {
+        Environment environment = new Environment();
+        if (environment.get("O_SINGLETON_RETRY") == "first") {
+            environment.overwrite("O_SINGLETON_RETRY", "second");
+            throw "first initialization failed";
+        }
+        print "retry succeeded";
+    }
+}
+
+class Ordinary {
+    public integer value = 0;
+}
+
+class Base {
+    public integer value = 4;
+}
+
+singleton class Service extends Base {}
+
+function main() {
+    print "before";
+    Shared.Settings first = new Shared.Settings();
+    print first.values["NAME"];
+    Worker worker = new Worker();
+    worker.update();
+    Shared.Settings second = new Shared.Settings();
+    print second.changes;
+    print second.values["NAME"];
+    print first.values["NAME"];
+    SharedSettings alias = new SharedSettings();
+    print alias.changes;
+    Other.Settings other = new Other.Settings();
+    print other.changes;
+    Ordinary a = new Ordinary();
+    Ordinary b = new Ordinary();
+    a.value = 7;
+    print b.value;
+    Service service = new Service();
+    service.value = 8;
+    Service again = new Service();
+    print again.value;
+    try {
+        new Retry();
+    } catch (string error) {
+        print error;
+    }
+    new Retry();
+    new Retry();
+    try {
+        new Recursive();
+    } catch (string error) {
+        print error;
+    }
+    try {
+        new Recursive();
+    } catch (string error) {
+        print error;
+    }
+}
+EOF
+"$OC" "$TMP_DIR/singleton_test.o" -c config.json -o "$TMP_DIR/singleton_test"
+out_singleton="$(O_SINGLETON_ENV_PATH="$TMP_DIR/singleton.env" O_SINGLETON_RETRY=first "$TMP_DIR/singleton_test")"
+expected_singleton=$'before\ninitializing\nfrom-file\n1\nupdated\nupdated\n1\n99\n0\n8\nfirst initialization failed\nretry succeeded\nRecursive initialization of singleton Recursive\nRecursive initialization of singleton Recursive'
+assert_eq "$expected_singleton" "$out_singleton" "singleton sharing, lazy construction, and retry"
+
+cat > "$TMP_DIR/singleton_bad_ctor.o" <<'EOF'
+singleton class Settings {
+    function constructor(string path = "file") {}
+}
+EOF
+cat > "$TMP_DIR/singleton_bad_new.o" <<'EOF'
+singleton class Settings {}
+function main() { Settings s = new Settings("file"); }
+EOF
+cat > "$TMP_DIR/singleton_bad_extend.o" <<'EOF'
+singleton class Settings {}
+class Other extends Settings {}
+EOF
+cat > "$TMP_DIR/singleton_bad_access.o" <<'EOF'
+singleton class Settings {
+    private function constructor() {}
+}
+EOF
+for case in ctor new extend access; do
+    if "$OC" "$TMP_DIR/singleton_bad_$case.o" -c config.json --emit-cpp \
+        -o "$TMP_DIR/invalid.cpp" >"$TMP_DIR/singleton_error" 2>&1; then
+        echo "FAIL [singleton $case]: expected compilation failure"
+        exit 1
+    fi
+    if ! grep -qi 'singleton' "$TMP_DIR/singleton_error"; then
+        echo "FAIL [singleton $case]: missing singleton diagnostic"
+        exit 1
+    fi
+done
+echo "PASS: invalid singleton declarations and construction rejected"
+
+cat > "$TMP_DIR/singleton_alias.json" <<'EOF'
+{"keywords":{"singleton":["one and only"]}}
+EOF
+cat > "$TMP_DIR/singleton_alias.o" <<'EOF'
+one and only class Counter {
+    integer value = 0;
+}
+function main() {
+    Counter first = new Counter();
+    first.value = 7;
+    Counter second = new Counter();
+    print second.value;
+}
+EOF
+"$OC" "$TMP_DIR/singleton_alias.o" -c "$TMP_DIR/singleton_alias.json" -o "$TMP_DIR/singleton_alias"
+assert_eq "7" "$("$TMP_DIR/singleton_alias")" "singleton keyword alias"
 
 bash ./tests/run_http_tests.sh
 bash ./tests/run_json_tests.sh

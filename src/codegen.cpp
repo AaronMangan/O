@@ -2090,6 +2090,15 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
         std::string resolved = resolveType(n->className);
         auto cit = classCppNames_.find(resolved);
         std::string cppCls = (cit != classCppNames_.end()) ? cit->second : ("o_cls_" + resolved);
+        auto singleton = classes_.find(resolved);
+        if (singleton != classes_.end() && singleton->second->isSingleton) {
+            if (!n->args.empty()) {
+                throw std::runtime_error("Singleton '" + n->className +
+                                         "' cannot be constructed with arguments at line " +
+                                         std::to_string(n->line));
+            }
+            return "o_singleton_" + cppCls + "()";
+        }
         std::ostringstream ss;
         ss << "std::make_shared<" << cppCls << ">(";
         for (size_t i = 0; i < n->args.size(); ++i) {
@@ -2297,6 +2306,31 @@ std::string CodeGenerator::generate(const Program& program) {
         if (!cls.ns.empty()) knownNamespaces_.insert(cls.ns);
     }
 
+    for (const auto& cls : program.classes) {
+        if (!cls.baseClass.empty()) {
+            auto base = classes_.find(resolveType(cls.baseClass));
+            if (base != classes_.end() && base->second->isSingleton) {
+                throw std::runtime_error("Class '" + cls.name +
+                                         "' cannot extend a singleton at line " +
+                                         std::to_string(cls.line));
+            }
+        }
+        if (!cls.isSingleton) continue;
+        for (const auto& method : cls.methods) {
+            if (method.name != "constructor" && method.name != cls.name) continue;
+            if (!method.params.empty()) {
+                throw std::runtime_error("Singleton '" + cls.name +
+                                         "' requires a constructor without parameters at line " +
+                                         std::to_string(method.line));
+            }
+            if (method.access != AccessModifier::Public) {
+                throw std::runtime_error("Singleton '" + cls.name +
+                                         "' requires a public constructor at line " +
+                                         std::to_string(method.line));
+            }
+        }
+    }
+
     for (const auto& fn : program.functions) {
         std::string qname = fn.ns.empty() ? fn.name : (fn.ns + "." + fn.name);
         std::string cppName = fn.ns.empty() ? ("o_fn_" + fn.name)
@@ -2356,9 +2390,16 @@ std::string CodeGenerator::generate(const Program& program) {
                     fnCppNames_.count("jsonDecode") > 0 ||
                     fnCppNames_.count("jsonEncode") > 0;
     bool withRegex = fnCppNames_.count("Lib.Regex.regexMatch") > 0;
-    bool withEnv = fnCppNames_.count("Lib.Env.loadEnv") > 0;
+    bool withEnv = classes_.count("Lib.Env.Environment") > 0;
     emitPreamble(out, withDb, withHttp, withJson, withRegex, withEnv);
     emitClassForwardDecls(out, program);
+
+    for (const auto& cls : program.classes) {
+        if (!cls.isSingleton) continue;
+        std::string key = cls.ns.empty() ? cls.name : (cls.ns + "." + cls.name);
+        const std::string& cppName = classCppNames_.at(key);
+        out << "std::shared_ptr<" << cppName << "> o_singleton_" << cppName << "();\n";
+    }
 
     for (const auto& fn : program.functions) {
         emitFunctionDecl(out, fn);
@@ -2381,6 +2422,24 @@ std::string CodeGenerator::generate(const Program& program) {
     }
     for (const ClassDecl* cls : sortedClasses) {
         emitClass(out, *cls);
+    }
+    for (const ClassDecl* cls : sortedClasses) {
+        if (!cls->isSingleton) continue;
+        std::string key = cls->ns.empty() ? cls->name : (cls->ns + "." + cls->name);
+        const std::string& cppName = classCppNames_.at(key);
+        out << "std::shared_ptr<" << cppName << "> o_singleton_" << cppName << "() {\n"
+            << "    static thread_local bool constructing = false;\n"
+            << "    if (constructing) throw std::runtime_error("
+            << "\"Recursive initialization of singleton " << escapeCppString(key) << "\");\n"
+            << "    struct Guard {\n"
+            << "        bool& active;\n"
+            << "        explicit Guard(bool& flag) : active(flag) { active = true; }\n"
+            << "        ~Guard() { active = false; }\n"
+            << "    } guard(constructing);\n"
+            << "    static std::shared_ptr<" << cppName << "> instance = "
+            << "std::make_shared<" << cppName << ">();\n"
+            << "    return instance;\n"
+            << "}\n\n";
     }
     for (const auto& fn : program.functions) {
         emitFunction(out, fn);

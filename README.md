@@ -149,10 +149,14 @@ function main() {
 }
 ```
 
-## Database Connection Library (`lib/db.o`)
+## Database Connection Library (`lib/database.o`)
 
-Import `Lib.Db` (`lib/db.o`) to connect to **MySQL**, **SQLite**, or
-**PostgreSQL** databases:
+Import `Lib.Database` to connect to **MySQL**, **SQLite**, or **PostgreSQL**.
+The `Database` singleton connects when first created, using process environment
+variables. For SQLite set `DB_DRIVER=sqlite` and `DB_NAME` to a database path
+or `:memory:`. MySQL and PostgreSQL additionally require `DB_HOST`, `DB_PORT`,
+`DB_USER`, and `DB_PASSWORD`. See the [database guide](./documentation/standard-library.md#database--libdatabase)
+for details.
 `oc` dynamically links detected client libraries. Install their development
 packages on the compiling machine and the shared libraries on the machine
 running the executable.
@@ -161,21 +165,14 @@ running the executable.
 use Lib.Database;
 
 function main() {
-    // MySQL (requires mysql-client installed, e.g. `brew install mysql-client`)
-    Database db = connectMySQL("127.0.0.1", 3306, "myapp", "root", "secret");
-
-    // Or SQLite (built-in on macOS/Linux):
-    // Database db = connectSQLite("app.db");
-
-    // Or PostgreSQL (requires libpq installed, e.g. `brew install libpq`):
-    // Database db = connectPostgres("127.0.0.1", 5432, "myapp", "postgres", "secret");
+    Database db = new Database();
 
     if (!db.isConnected()) {
         print `DB Error: @db.getLastError()`;
         return;
     }
 
-    db.execute("CREATE TABLE IF NOT EXISTS users (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100))");
+    db.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT)");
     db.executeParams("INSERT INTO users (name) VALUES (?)", ["Aaron"]);
     array rows = db.queryParams("SELECT id, name FROM users WHERE name = ?", ["Aaron"]);
     print `Rows: @rows`;
@@ -218,10 +215,11 @@ for the API and supported options.
 
 ## Environment Configuration Standard Library (`lib/env.o`)
 
-Import `Lib.Env` and call `loadEnv(".env")` to read key/value pairs into an
-O array without changing the process environment. See the [standard library
+Import `Lib.Env.Environment` and create its shared instance with
+`new Environment()` to read key/value pairs into an O array without changing
+the process environment. See the [standard library
 guide](./documentation/standard-library.md#environment-configuration--libenv)
-for the file format and database configuration example.
+for the file format and API.
 
 ## HTTP Standard Library (`lib/http.o`)
 

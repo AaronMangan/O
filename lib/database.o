@@ -9,30 +9,101 @@
 
 namespace Lib.Database;
 
-class Database {
+use Lib.Env.Environment;
+
+/**
+ * The Database class provides a standard interface for connecting to and interacting with various database systems.
+ */
+singleton class Database {
+    
+    /**
+     * The database driver (e.g., "mysql", "sqlite", "postgres").
+     * @var string The database driver.
+     */
     public string driver = "";
+    
+    /**
+     * The database host.
+     * @var string The database host.
+     */
     public string host = "";
+    
+    /**
+     * The database port.
+     * @var integer The database port.
+     */
     public integer port = 0;
+    
+    /**
+     * The database name.
+     * @var string The database name.
+     */
     public string database = "";
+    
+    /**
+     * The database user.
+     * @var string The database user.
+     */
     public string user = "";
+    
+    /**
+     * The database password.
+     * @var string The database password.
+     */
     private string password = "";
+    
+    /**
+     * The database handle.
+     * @var integer The database handle.
+     */
     private integer handle = -1;
+    
+    /**
+     * Indicates whether the database is connected.
+     * @var boolean Connection status.
+     */
     public boolean connected = false;
+
+    /**
+     * The last error message.
+     * @var string The last error message.
+     */
     public string lastError = "";
 
-    function constructor(string driver, string host, integer port, string database, string user, string password) {
-        this.driver = driver;
-        this.host = host;
-        this.port = port;
-        this.database = database;
-        this.user = user;
-        this.password = password;
-        this.handle = -1;
-        this.connected = false;
-        this.lastError = "";
+    /**
+     * Constructs a new Database instance and initializes the connection.
+     */
+    function constructor() {
+        Environment environment = new Environment();
+        this.driver = environment.get("DB_DRIVER");
+        this.database = environment.get("DB_NAME");
+        if (this.driver == "mysql" || this.driver == "postgres" || this.driver == "postgresql") {
+            this.host = environment.get("DB_HOST");
+            this.port = integer(environment.get("DB_PORT"));
+            if (this.port < 1 || this.port > 65535) {
+                throw "DB_PORT must be between 1 and 65535";
+            }
+            this.user = environment.get("DB_USER");
+            this.password = environment.get("DB_PASSWORD");
+        }
+        this.open();
     }
 
+    /**
+     * Connects to the database if not already connected.
+     * @return self The current Database instance.
+     */
     method self connect() {
+        if (!this.connected) {
+            this.open();
+        }
+        return this;
+    }
+
+    /**
+     * Opens a connection to the database.
+     */
+    private method void open() {
         this.handle = o_db_connect(this.driver, this.host, this.port, this.database, this.user, this.password);
         if (this.handle < 0) {
             this.connected = false;
@@ -41,9 +112,11 @@ class Database {
             this.connected = true;
             this.lastError = "";
         }
-        return this;
     }
 
+    /**
+     * Closes the database connection.
+     */
     method void close() {
         if (this.connected && this.handle >= 0) {
             o_db_close(this.handle);
@@ -52,10 +125,18 @@ class Database {
         this.connected = false;
     }
 
+    /**
+     * Checks if the database is connected.
+     * @return boolean Connection status.
+     */
     method boolean isConnected() {
         return this.connected;
     }
 
+    /**
+     * Retrieves the last error message.
+     * @return string The last error message.
+     */
     method string getLastError() {
         if (this.handle >= 0) {
             string err = o_db_last_error(this.handle);
@@ -66,55 +147,78 @@ class Database {
         return this.lastError;
     }
 
+    /**
+     * Executes a SQL statement.
+     * @param string sql The SQL statement to execute.
+     * @return integer The number of affected rows.
+     */
     method integer execute(string sql) {
         return o_db_execute(this.handle, sql);
     }
 
+    /**
+     * Executes a SQL statement with parameters.
+     * @param string sql The SQL statement to execute.
+     * @param array params The parameters to bind.
+     * @return integer The number of affected rows.
+     */
     method integer executeParams(string sql, array params) {
         string bound = o_db_bind(sql, params);
         return o_db_execute(this.handle, bound);
     }
 
+    /**
+     * Executes a SQL query.
+     * @param string sql The SQL query to execute.
+     * @return array The query result.
+     */
     method array query(string sql) {
         return o_db_query(this.handle, sql);
     }
 
+    /**
+     * Executes a SQL query with parameters.
+     * @param string sql The SQL query to execute.
+     * @param array params The parameters to bind.
+     * @return array The query result.
+     */
     method array queryParams(string sql, array params) {
         string bound = o_db_bind(sql, params);
         return o_db_query(this.handle, bound);
     }
 
+    /**
+     * Retrieves the ID of the last inserted row.
+     * @return integer The last insert ID.
+     */
     method integer lastInsertId() {
         return o_db_last_insert_id(this.handle);
     }
 
+    /**
+     * Begins a database transaction.
+     * @return self The current Database instance.
+     */
     method self beginTransaction() {
         o_db_execute(this.handle, "BEGIN");
         return this;
     }
 
+    /**
+     * Commits the current database transaction.
+     * @return self The current Database instance.
+     */
     method self commit() {
         o_db_execute(this.handle, "COMMIT");
         return this;
     }
 
+    /**
+     * Rolls back the current database transaction.
+     * @return self The current Database instance.
+     */
     method self rollback() {
         o_db_execute(this.handle, "ROLLBACK");
         return this;
     }
-}
-
-function connectMySQL(string host, integer port, string database, string user, string password) : Database {
-    set Database db = new Database("mysql", host, port, database, user, password);
-    return db.connect();
-}
-
-function connectSQLite(string path) : Database {
-    set Database db = new Database("sqlite", "", 0, path, "", "");
-    return db.connect();
-}
-
-function connectPostgres(string host, integer port, string database, string user, string password) : Database {
-    set Database db = new Database("postgres", host, port, database, user, password);
-    return db.connect();
 }

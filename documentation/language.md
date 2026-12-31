@@ -122,7 +122,7 @@ Arrays contain mixed primitive values, nested arrays, and `null`:
 
 ```o
 array values = ["one", 2, true];
-values.push("four");
+values.push("yr d four");
 print values.length();
 print values.count();  // 4
 print values[0];
@@ -388,6 +388,37 @@ members are inherited, methods can be overridden, and a child instance can
 be assigned to a parent-typed variable. A method can return `self` (or `this`)
 and `return this;` to support chaining. Class values are reference-backed.
 There are no language-level interfaces, traits, or multiple inheritance.
+
+### Singleton classes
+
+Declare `singleton class` to share one instance of a class throughout a
+program. Every `new` for that class returns the same instance, including
+across imports and namespace aliases:
+
+```o
+use Lib.Env.Environment;
+
+singleton class AppEnvironment {
+    public array values;
+
+    function constructor() {
+        Environment environment = new Environment();
+        this.values = environment.loadEnv(".env");
+    }
+}
+
+function showEnvironment() {
+    AppEnvironment env = new AppEnvironment();
+    print env.values["APP_ENV"];
+}
+```
+
+The instance is created on the first `new` and shared for the lifetime of the
+process. Its constructor must be public and have no parameters, and `new`
+must not supply arguments. If construction throws, a later `new` retries it;
+recursive initialization raises a runtime error. A singleton may extend an
+ordinary class, but cannot itself be extended. Initialization is thread-safe;
+access to mutable fields is not automatically synchronized.
 
 ## Namespaces and imports
 

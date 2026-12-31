@@ -85,6 +85,7 @@ LanguageConfig LanguageConfig::defaults() {
     cfg.registerAlias("match", TokenType::KW_MATCH);
     cfg.registerAlias("default", TokenType::KW_DEFAULT);
     cfg.registerAlias("class", TokenType::KW_CLASS);
+    cfg.registerAlias("singleton", TokenType::KW_SINGLETON);
     cfg.registerAlias("new", TokenType::KW_NEW);
     cfg.registerAlias("this", TokenType::KW_THIS);
     cfg.registerAlias("true", TokenType::KW_TRUE);
@@ -163,6 +164,7 @@ void LanguageConfig::loadFromJsonString(const std::string& jsonStr) {
         {"match", TokenType::KW_MATCH},
         {"default", TokenType::KW_DEFAULT},
         {"class", TokenType::KW_CLASS},
+        {"singleton", TokenType::KW_SINGLETON},
         {"new", TokenType::KW_NEW},
         {"this", TokenType::KW_THIS},
         {"true", TokenType::KW_TRUE},

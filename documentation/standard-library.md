@@ -85,10 +85,13 @@ interpolation of arrays or objects has its own JSON-like output behavior.
 
 ## Environment configuration — `Lib.Env`
 
-`loadEnv(path) : array` reads a `.env` file and returns its entries as an
-O array keyed by environment-variable name. Access values with string keys,
-such as `config["DB_HOST"]`; missing keys return `null`. It does not modify
-the process environment or interpolate references to other variables.
+`Environment` is a singleton class. Create its shared instance with
+`new Environment()` and call `loadEnv(path) : array` to read a `.env` file and
+return its entries as an O array keyed by environment-variable name. Access
+values with string keys, such as `config["DB_HOST"]`; missing keys return
+`null`. It does not modify the process environment or interpolate references
+to other variables. `values` starts empty; assign the result of `loadEnv` to
+it explicitly if shared access to file entries is needed.
 
 `get(key) : string` reads a variable from the process environment. It returns
 an empty string for a variable set to an empty value and raises a runtime error
@@ -115,32 +118,13 @@ value. Multiline values and variable expansion are not supported. Malformed
 entries and missing files raise runtime errors. Unrecognized escapes in
 double-quoted values are preserved as written.
 
-```env
-DB_HOST=localhost
-DB_PORT=3306
-DB_NAME=my_app
-DB_USER=app_user
-DB_PASSWORD="replace-with-a-secret"
-```
-
 ```o
-use Lib.Env;
-use Lib.Database;
+use Lib.Env.Environment;
 
 function main() {
-    set config = loadEnv(".env");
-    if (config["DB_HOST"] is null || config["DB_PASSWORD"] is null) {
-        print "Database settings are missing";
-        return;
-    }
-
-    Database db = connectMySQL(
-        string(config["DB_HOST"]),
-        integer(config["DB_PORT"]),
-        string(config["DB_NAME"]),
-        string(config["DB_USER"]),
-        string(config["DB_PASSWORD"])
-    );
+    Environment environment = new Environment();
+    environment.values = environment.loadEnv(".env");
+    print environment.values["DB_HOST"];
 }
 ```
 
@@ -352,9 +336,9 @@ function main() {
 }
 ```
 
-## Database — `Lib.Db`
+## Database — `Lib.Database`
 
-`Lib.Db` supports SQLite, MySQL/MariaDB, and PostgreSQL through native
+`Lib.Database` supports SQLite, MySQL/MariaDB, and PostgreSQL through native
 libraries, subject to the libraries detected and linked by the compiler.
 The compiler dynamically links each detected client library. SQLite development
 files are required; MySQL and PostgreSQL additionally need their respective
@@ -363,14 +347,24 @@ client development files and linker metadata tools (`mysql_config` and
 available on the machine running the executable. If a detected backend's
 shared library or required linker metadata is unavailable, compilation fails.
 
-| Constructor function | Result |
-| --- | --- |
-| `connectSQLite(path)` | Connect to a SQLite file or `":memory:"`. |
-| `connectMySQL(host, port, database, user, password)` | Connect via MySQL client. |
-| `connectPostgres(host, port, database, user, password)` | Connect via PostgreSQL client. |
+`new Database()` returns a shared singleton. Its first construction reads
+process variables using `Environment.get()` and attempts to connect:
 
-Each returns a `Database`. Check `isConnected()` and `getLastError()` after
-connecting. Its methods include `connect()`, `close()`, `execute(sql)`,
+| Variable | Meaning |
+| --- | --- |
+| `DB_DRIVER` | `sqlite`, `sqlite3`, `mysql`, `postgres`, or `postgresql`. |
+| `DB_NAME` | SQLite path or `:memory:`, or the MySQL/PostgreSQL database name. |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` | Required for MySQL/PostgreSQL; the port must be 1–65535. |
+
+Set these in the process environment before first construction; `.env` files
+loaded into `Environment.values` are not automatically exported. Missing
+variables and invalid ports raise errors. An unsupported driver or connection
+failure instead leaves the instance disconnected: check `isConnected()` and
+`getLastError()`.
+After `close()`, `connect()` reconnects using the stored settings; calling it
+on an open connection leaves it unchanged. All references share that state.
+The former `connectSQLite`, `connectMySQL`, and `connectPostgres` functions
+have been removed. Other methods include `close()`, `execute(sql)`,
 `query(sql)`, `executeParams(sql, params)`, `queryParams(sql, params)`,
 `lastInsertId()`, `beginTransaction()`, `commit()`, and `rollback()`.
 Transactions return the database instance for chaining. `query` returns an
@@ -387,7 +381,7 @@ on them as a security boundary for untrusted input.
 use Lib.Database;
 
 function main() {
-    Database db = connectSQLite(":memory:");
+    Database db = new Database();
     if (!db.isConnected()) {
         print db.getLastError();
         return;
@@ -399,6 +393,8 @@ function main() {
     db.close();
 }
 ```
+
+For this example, run with `DB_DRIVER=sqlite DB_NAME=:memory:`.
 
 ## Built-in `Date`
 

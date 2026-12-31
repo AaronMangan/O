@@ -240,6 +240,7 @@ struct ClassDecl {
     std::string name;
     std::string ns;
     std::string baseClass;
+    bool isSingleton = false;
     std::vector<FieldDecl> fields;
     std::vector<FunctionDecl> methods;
     int line = 1;

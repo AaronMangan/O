@@ -65,7 +65,7 @@ These are registered even when no configuration file is found:
 
 ```text
 set function while for print input wait include namespace use type return
-if else match default class new this true false null public protected private extends
+if else match default class singleton new this true false null public protected private extends
 integer float string boolean array object
 ```
 

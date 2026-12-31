@@ -122,6 +122,30 @@
   expect(has(tokens('print `@{toJson(items)}`;', null), 'toJson', 'function', 'defaultLibrary'),
     'Built-in calls in interpolation should be highlighted');
 
+  const singleton = tokens([
+    'singleton class AppEnvironment {',
+    '  function constructor() {}',
+    '}',
+    'AppEnvironment env = new AppEnvironment();',
+    'string message = "singleton"; // singleton',
+    'integer singletonValue = 1;',
+  ].join('\n'), null);
+  expect(singleton.filter((token) => token.text === 'singleton').length === 1 &&
+    has(singleton, 'singleton', 'keyword', 'declaration'),
+  'Singleton must be a declaration keyword outside strings and comments');
+  expect(has(singleton, 'AppEnvironment', 'class', 'declaration') &&
+    singleton.some((token) => token.text === 'AppEnvironment' &&
+      token.type === 'class' && token.modifiers.length === 0),
+  'Singleton class declarations and construction should retain class highlighting');
+  expect(!singleton.some((token) => token.text === 'singletonValue' && token.type === 'keyword'),
+    'Identifiers starting with singleton must not be keywords');
+
+  const singletonAlias = tokens('one and only class Settings {}',
+    JSON.stringify({ keywords: { singleton: ['one and only'] } }));
+  expect(has(singletonAlias, 'one and only', 'keyword', 'declaration') &&
+    has(singletonAlias, 'Settings', 'class', 'declaration'),
+  'Configured singleton aliases should retain declaration highlighting');
+
   const grammar = typeof require === 'function'
     ? require('../syntaxes/o.tmLanguage.json')
     : JSON.parse(readFile('extension/syntaxes/o.tmLanguage.json'));
@@ -148,6 +172,12 @@
     'Typed TextMate declaration incorrect');
   expect(inferred && !inferred[2] && inferred[3] === 'run',
     'Inferred TextMate declaration incorrect');
+  const declarationKeywords = new RegExp(grammar.repository.keywords.patterns[1].match);
+  const singletonClass = new RegExp(grammar.repository.declarations.patterns[0].match);
+  const classMatch = singletonClass.exec('singleton class AppEnvironment {}');
+  expect(declarationKeywords.test('singleton') && !declarationKeywords.test('singletonValue') &&
+    classMatch && classMatch[1] === 'class' && classMatch[2] === 'AppEnvironment',
+  'Singleton and its class declaration need TextMate highlighting');
   const builtins = new RegExp(grammar.repository['builtin-functions'].patterns[0].match);
   expect(builtins.test('count(items)') && builtins.test('a>count(items)') &&
     builtins.test('inArray(value, items)') &&

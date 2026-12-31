@@ -37,10 +37,11 @@ O_ENV_FILE_SHADOW=file-value
 EOF
 
 cat > "$TMP_DIR/env.o" <<'EOF'
-use Lib.Env;
+use Lib.Env.Environment;
 
 function main(string path) {
-    array config = loadEnv(path);
+    Environment environment = new Environment();
+    array config = environment.loadEnv(path);
     print config["DB_HOST"];
     print config["DB_PORT"];
     print config["DB_NAME"];
@@ -62,31 +63,32 @@ expected_env=$'localhost\n3306\no demo # database\napp-user\npa#ss\nalpha\nalpha
 assert_eq "$expected_env" "$out_env" ".env parsing"
 
 cat > "$TMP_DIR/env_get.o" <<'EOF'
-use Lib.Env as Environment;
+use Lib.Env.Environment;
 
 function main(string path) {
-    array config = Environment.loadEnv(path);
-    print Environment.get("O_ENV_TEST_VALUE");
-    print Environment.get("O_ENV_TEST_EMPTY") == "";
+    Environment environment = new Environment();
+    array config = environment.loadEnv(path);
+    print environment.get("O_ENV_TEST_VALUE");
+    print environment.get("O_ENV_TEST_EMPTY") == "";
     print config["O_ENV_ONLY_IN_FILE"];
-    print Environment.get("O_ENV_FILE_SHADOW");
+    print environment.get("O_ENV_FILE_SHADOW");
     try {
-        print Environment.get("O_ENV_ONLY_IN_FILE");
+        print environment.get("O_ENV_ONLY_IN_FILE");
     } catch (string error) {
         print error;
     }
     try {
-        print Environment.get("O_ENV_TEST_MISSING");
+        print environment.get("O_ENV_TEST_MISSING");
     } catch (string error) {
         print error;
     }
     try {
-        print Environment.get("INVALID=NAME");
+        print environment.get("INVALID=NAME");
     } catch (string error) {
         print error;
     }
     try {
-        print Environment.get("");
+        print environment.get("");
     } catch (string error) {
         print error;
     }
@@ -98,34 +100,39 @@ out_get="$(env -u O_ENV_ONLY_IN_FILE -u O_ENV_TEST_MISSING \
     "$TMP_DIR/env_get" "$TMP_DIR/sample.env")"
 expected_get=$'process value\ntrue\nfrom-file\nprocess-value\nEnvironment variable not found: O_ENV_ONLY_IN_FILE\nEnvironment variable not found: O_ENV_TEST_MISSING\nInvalid environment variable name\nInvalid environment variable name'
 assert_eq "$expected_get" "$out_get" "process environment lookup"
+out_get_outside="$(cd "$TMP_DIR" && env -u O_ENV_ONLY_IN_FILE -u O_ENV_TEST_MISSING \
+    O_ENV_TEST_VALUE='process value' O_ENV_TEST_EMPTY='' O_ENV_FILE_SHADOW='process-value' \
+    ./env_get "$TMP_DIR/sample.env")"
+assert_eq "$expected_get" "$out_get_outside" "environment singleton without implicit file loading"
 
 cat > "$TMP_DIR/env_update.o" <<'EOF'
-use Lib.Env as Environment;
+use Lib.Env.Environment;
 
 function main() {
-    print Environment.has("O_ENV_UPDATE_VALUE");
-    print Environment.has("O_ENV_UPDATE_EMPTY");
-    print Environment.has("O_ENV_UPDATE_MISSING");
-    Environment.overwrite("O_ENV_UPDATE_VALUE", "updated=value");
-    print Environment.get("O_ENV_UPDATE_VALUE");
-    Environment.overwrite("O_ENV_UPDATE_EMPTY", "now set");
-    print Environment.get("O_ENV_UPDATE_EMPTY");
-    Environment.overwrite("O_ENV_UPDATE_VALUE", "");
-    print Environment.has("O_ENV_UPDATE_VALUE");
-    print Environment.get("O_ENV_UPDATE_VALUE") == "";
+    Environment environment = new Environment();
+    print environment.has("O_ENV_UPDATE_VALUE");
+    print environment.has("O_ENV_UPDATE_EMPTY");
+    print environment.has("O_ENV_UPDATE_MISSING");
+    environment.overwrite("O_ENV_UPDATE_VALUE", "updated=value");
+    print environment.get("O_ENV_UPDATE_VALUE");
+    environment.overwrite("O_ENV_UPDATE_EMPTY", "now set");
+    print environment.get("O_ENV_UPDATE_EMPTY");
+    environment.overwrite("O_ENV_UPDATE_VALUE", "");
+    print environment.has("O_ENV_UPDATE_VALUE");
+    print environment.get("O_ENV_UPDATE_VALUE") == "";
     try {
-        Environment.overwrite("O_ENV_UPDATE_MISSING", "new");
+        environment.overwrite("O_ENV_UPDATE_MISSING", "new");
     } catch (string error) {
         print error;
     }
-    print Environment.has("O_ENV_UPDATE_MISSING");
+    print environment.has("O_ENV_UPDATE_MISSING");
     try {
-        print Environment.has("INVALID=NAME");
+        print environment.has("INVALID=NAME");
     } catch (string error) {
         print error;
     }
     try {
-        Environment.overwrite("", "new");
+        environment.overwrite("", "new");
     } catch (string error) {
         print error;
     }

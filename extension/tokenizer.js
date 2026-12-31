@@ -38,6 +38,7 @@ const CANONICAL_STYLES = {
   type: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   function: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   class: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
+  singleton: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   extends: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   new: { tokenType: 'keyword', tokenModifiers: ['declaration'] },
   public: { tokenType: 'keyword', tokenModifiers: ['declaration'] },

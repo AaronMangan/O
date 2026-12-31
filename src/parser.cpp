@@ -143,6 +143,12 @@ Program Parser::parseProgram() {
                         ClassDecl cls = parseClass();
                         cls.ns = nsName;
                         prog.classes.push_back(std::move(cls));
+                    } else if (match(TokenType::KW_SINGLETON)) {
+                        expect(TokenType::KW_CLASS, "Expected 'class' after 'singleton'");
+                        ClassDecl cls = parseClass();
+                        cls.ns = nsName;
+                        cls.isSingleton = true;
+                        prog.classes.push_back(std::move(cls));
                     } else {
                         prog.topLevelStmts.push_back(parseStatement());
                     }
@@ -190,6 +196,12 @@ Program Parser::parseProgram() {
         } else if (match(TokenType::KW_CLASS)) {
             ClassDecl cls = parseClass();
             cls.ns = currentNs;
+            prog.classes.push_back(std::move(cls));
+        } else if (match(TokenType::KW_SINGLETON)) {
+            expect(TokenType::KW_CLASS, "Expected 'class' after 'singleton'");
+            ClassDecl cls = parseClass();
+            cls.ns = currentNs;
+            cls.isSingleton = true;
             prog.classes.push_back(std::move(cls));
         } else {
             prog.topLevelStmts.push_back(parseStatement());
