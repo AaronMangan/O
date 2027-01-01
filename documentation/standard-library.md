@@ -396,6 +396,69 @@ function main() {
 
 For this example, run with `DB_DRIVER=sqlite DB_NAME=:memory:`.
 
+## Dates — `Lib.Dates`
+
+`Lib.Dates` provides a `DateTime` class using ICU and its IANA time-zone
+database. Install ICU development headers and libraries (`brew install icu4c`
+or `libicu-dev`). `oc` dynamically links ICU when this library is imported;
+the shared libraries and their data must also be available at runtime. When
+compiling emitted C++ yourself, supply ICU's include/library paths and link
+`-licui18n -licuuc`.
+
+```o
+use Lib.Dates;
+
+function main() {
+    DateTime meeting = new DateTime("2024-03-09T12:00:00", "America/New_York");
+    meeting.addDays(1);
+    print meeting.toString(); // 2024-03-10T12:00:00-04:00
+    print meeting.format("%A, %B %d, %Y %I:%M %p");
+    DateTime utc = dateFromTimestamp(meeting.timestamp(), "UTC");
+    print utc.toString();
+}
+```
+
+`new DateTime(value, timezone = "UTC")` accepts `YYYY-MM-DD` or
+`YYYY-MM-DDTHH:MM:SS`, optionally replacing `T` with a space. A time may
+end in `Z` or a numeric `+HH:MM`/`-HH:MM` offset; an optional `:SS` supports
+historical offsets. With an offset, the input
+identifies an instant which is displayed in the specified zone; otherwise it
+is interpreted as local time in that zone. Years 0001–9999 in the proleptic
+Gregorian calendar are supported, subject to the corresponding Unix instant
+also falling within that range. Fractional seconds and leap seconds are not
+supported. Invalid dates, offsets, zones, and out-of-range values raise errors.
+Zone names must be recognized ICU system zone IDs, such as `UTC` or
+`America/New_York`.
+
+| API | Behavior |
+| --- | --- |
+| `dateNow(zone = "UTC")`, `dateFromTimestamp(seconds, zone = "UTC")` | Create an instance from the current time or Unix seconds. |
+| `timestamp()`, `timezone()` | Return Unix seconds or the current zone ID. |
+| `setTimestamp(seconds)`, `setTimezone(zone)` | Mutate and return the instance. Changing zones preserves the instant. |
+| `format(pattern = "%FT%T%z")`, `toString()` | Format in the current zone. |
+| `year()`, `month()`, `day()`, `hour()`, `minute()`, `second()` | Return local date/time components. |
+| `weekday()`, `dayOfYear()`, `daysInMonth()`, `isLeapYear()` | Calendar information; weekday is Monday=1 through Sunday=7. |
+| `addSeconds`, `addMinutes`, `addHours`, `addDays`, `addMonths`, `addYears` | Mutate and return the instance; pass a negative integer to subtract. |
+| `differenceSeconds`, `differenceMinutes`, `differenceHours`, `differenceDays` | Signed elapsed difference from another `DateTime`, truncated toward zero for larger units. |
+| `compare(other)` | Return -1, 0, or 1 by instant. |
+
+Days, months, and years use local calendar arithmetic; month/year arithmetic
+clamps to the last valid day. Hours, minutes, and seconds represent elapsed
+time. Thus a calendar day across a daylight-saving transition can be shorter
+or longer than 24 hours. An ambiguous local time chooses the earlier instant;
+a nonexistent local time advances to the first valid time. Results depend on
+the installed ICU time-zone data.
+
+Formatting supports `%Y`, `%m`, `%d`, `%H`, `%M`, `%S`, `%I` (12-hour),
+`%p` (AM/PM), `%a`/`%A` (English weekday), `%b`/`%B` (English month),
+`%j` (day of year), `%u` (weekday), `%F` (date), `%T` (time), `%z` (numeric
+offset, `+HH:MM`, with seconds for historical offsets), `%Z` (zone ID), and
+`%%`. Unknown or incomplete tokens raise errors.
+
+`DateTime` is mutable and separate from the built-in `Date`. Assigning a
+`DateTime` shares the same instance; use `dateFromTimestamp` to create an
+independent copy.
+
 ## Built-in `Date`
 
 `Date` is available without an import:

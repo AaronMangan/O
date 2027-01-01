@@ -79,14 +79,16 @@ singleton class Database {
 
         this.driver = environment.get("DB_DRIVER");
         this.database = environment.get("DB_NAME");
-        
+
         match (this.driver) {
             "mysql", "postgres", "postgresql" => {
-                this.host = environment.get("DB_HOST");
-                this.port = integer(environment.get("DB_PORT"));
-                if (this.port < 1 || this.port > 65535) {
+                this.host = environment.get("DB_HOST") ?? "localhost";
+                this.port = integer(environment.get("DB_PORT")) ?? 3306;
+                
+                if (!this.portCheck(this.port)) {
                     throw "DB_PORT must be between 1 and 65535";
                 }
+                
                 this.user = environment.get("DB_USER");
                 this.password = environment.get("DB_PASSWORD");
             },
@@ -236,5 +238,14 @@ singleton class Database {
     method self rollback() {
         o_db_execute(this.handle, "ROLLBACK");
         return this;
+    }
+    
+    /**
+     * Checks if a port number is valid.
+     * @param integer port The port number to check.
+     * @return boolean True if the port is valid, false otherwise.
+     */
+    method boolean portCheck(integer port) {
+        return port >= 1 && port <= 65535 ? true : false;
     }
 }

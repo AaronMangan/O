@@ -10,6 +10,9 @@ For the language reference and guides, see [documentation](./documentation/READM
 - `make`
 - For programs importing `Lib.Http`: libcurl headers and library, and POSIX sockets
 - For programs importing `Lib.Regex`: PCRE2 8-bit headers and shared library
+- For programs importing `Lib.Dates` and for the end-to-end tests: ICU
+  development headers and shared libraries (`brew install icu4c` on macOS;
+  `libicu-dev` on Debian-based Linux)
 - For database programs: SQLite headers and shared library; optional MySQL and
   PostgreSQL backends require their client development files and shared
   libraries, plus `mysql_config` and `pkg-config`.
@@ -186,6 +189,8 @@ function main() {
 
 - **Nullable types (`type?`)**: Append `?` to any type (`integer?`, `float?`, `string?`, `boolean?`, `Invoice?`) to store `null` and preserve database `NULL`s with `is null`, `is not null`, and `??`. Assigning a nullable type to a non-nullable variable is rejected at compile time.
 - **Built-in `Date` class**: Use `new Date()` for the current time or `new Date("YYYY-MM-DD")` to parse a date string, with `<`, `>`, `<=`, `>=`, `.timestamp()`, and `.toString()`.
+- **Time-zone-aware dates**: Import `Lib.Dates` for `DateTime`, date arithmetic,
+  formatting, and IANA time zones. See the [date library guide](./documentation/standard-library.md#dates--libdates).
 
 ## Classes, Access Modifiers & Inheritance
 

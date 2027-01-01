@@ -241,3 +241,10 @@ keyed array; dotted keys such as `ability.name` are supported.
 `jsonDecode(source, associative)` and `jsonEncode(value)` provide PHP-style
 decode/encode names. Decoded objects use keyed arrays.
 See the [README](./README.md#json-standard-library-libjsono) for details.
+
+## Date and Time Library
+
+`use Lib.Dates;` imports the `DateTime` class for parsing, formatting,
+time-zone conversion, arithmetic, and comparisons. See the
+[standard library guide](./documentation/standard-library.md#dates--libdates)
+for the API, ICU dependency, and daylight-saving behavior.

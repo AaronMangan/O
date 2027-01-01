@@ -1,5 +1,6 @@
 #include "codegen.hpp"
 #include "array_runtime.hpp"
+#include "dates_runtime.hpp"
 #include "env_runtime.hpp"
 #include "http_runtime.hpp"
 #include "json_runtime.hpp"
@@ -287,6 +288,11 @@ std::string CodeGenerator::inferExprType(
                 fnVar->name == "o_regex_split") return "OArrayPtr";
             if (fnVar->name == "o_regex_replace" || fnVar->name == "o_regex_escape")
                 return "std::string";
+            if (fnVar->name == "o_dates_parse" || fnVar->name == "o_dates_validate" ||
+                fnVar->name == "o_dates_now" || fnVar->name == "o_dates_component" ||
+                fnVar->name == "o_dates_add") return "long long";
+            if (fnVar->name == "o_dates_leap") return "bool";
+            if (fnVar->name == "o_dates_format") return "std::string";
             if (fnVar->name == "o_env_load") return "OArrayPtr";
             if (fnVar->name == "o_env_get") return "std::string";
             if (fnVar->name == "o_env_has") return "bool";
@@ -475,7 +481,7 @@ std::string CodeGenerator::inferBlockReturnType(
 }
 
 void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool withHttp,
-                                 bool withJson, bool withRegex, bool withEnv) const {
+                                 bool withJson, bool withRegex, bool withEnv, bool withDates) const {
     out << "#include <algorithm>\n"
         << "#include <cerrno>\n"
         << "#include <cctype>\n"
@@ -508,6 +514,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
 
     if (withHttp) out << HTTP_HEADERS;
     if (withRegex) out << REGEX_HEADERS;
+    if (withDates) out << DATES_HEADERS;
     if (withDb) {
         out << "#ifdef O_HAS_SQLITE\n"
             << "#include <sqlite3.h>\n"
@@ -1353,6 +1360,7 @@ void CodeGenerator::emitPreamble(std::ostringstream& out, bool withDb, bool with
     if (withJson) out << JSON_RUNTIME;
     if (withRegex) out << REGEX_RUNTIME;
     if (withEnv) out << ENV_RUNTIME;
+    if (withDates) out << DATES_RUNTIME;
     out << "} // namespace\n\n";
 }
 
@@ -2117,6 +2125,7 @@ std::string CodeGenerator::emitExpr(const Expr* expr,
                 fnVar->name.rfind("o_http_", 0) == 0 ||
                 fnVar->name.rfind("o_json_", 0) == 0 ||
                 fnVar->name.rfind("o_regex_", 0) == 0 ||
+                fnVar->name.rfind("o_dates_", 0) == 0 ||
                 fnVar->name.rfind("o_env_", 0) == 0) {
                 ss << fnVar->name;
             } else if (!currentClass_.empty() && currentClassMethods_.count(fnVar->name)) {
@@ -2391,7 +2400,8 @@ std::string CodeGenerator::generate(const Program& program) {
                     fnCppNames_.count("jsonEncode") > 0;
     bool withRegex = fnCppNames_.count("Lib.Regex.regexMatch") > 0;
     bool withEnv = classes_.count("Lib.Env.Environment") > 0;
-    emitPreamble(out, withDb, withHttp, withJson, withRegex, withEnv);
+    bool withDates = classes_.count("Lib.Dates.DateTime") > 0;
+    emitPreamble(out, withDb, withHttp, withJson, withRegex, withEnv, withDates);
     emitClassForwardDecls(out, program);
 
     for (const auto& cls : program.classes) {

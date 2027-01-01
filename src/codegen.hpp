@@ -44,7 +44,7 @@ private:
                                const std::unordered_map<std::string, std::string>& env) const;
 
     void emitPreamble(std::ostringstream& out, bool withDb, bool withHttp,
-                      bool withJson, bool withRegex, bool withEnv) const;
+                      bool withJson, bool withRegex, bool withEnv, bool withDates) const;
     void emitClassForwardDecls(std::ostringstream& out, const Program& program) const;
     void emitClass(std::ostringstream& out, const ClassDecl& cls);
     void emitFunctionDecl(std::ostringstream& out, const FunctionDecl& fn) const;

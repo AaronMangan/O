@@ -1596,4 +1596,5 @@ bash ./tests/run_array_tests.sh
 bash ./tests/run_match_tests.sh
 bash ./tests/run_regex_tests.sh
 bash ./tests/run_env_tests.sh
+bash ./tests/run_dates_tests.sh
 echo "All tests passed!"

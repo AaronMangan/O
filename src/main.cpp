@@ -370,6 +370,10 @@ int main(int argc, char** argv) {
                                      [](const o::FunctionDecl& fn) {
                                          return fn.ns == "Lib.Regex";
                                      });
+        bool withDates = std::any_of(program.classes.begin(), program.classes.end(),
+                                     [](const o::ClassDecl& cls) {
+                                         return cls.ns == "Lib.Dates" && cls.name == "DateTime";
+                                     });
 
         o::CodeGenerator codegen;
         std::string cppCode = codegen.generate(program);
@@ -443,6 +447,39 @@ int main(int argc, char** argv) {
             requiredSharedLibraries.push_back({"libpcre2-8"});
 #endif
             extraFlags += " -I" + shellQuote(pcre2Header.parent_path().string());
+        }
+        if (withDates) {
+            std::string icuCflags = captureCommandOutput("pkg-config --cflags icu-i18n 2>/dev/null");
+            std::vector<fs::path> icuIncludes = pathsFromFlags(icuCflags, "-I");
+            icuIncludes.insert(icuIncludes.end(), {
+                "/opt/homebrew/opt/icu4c/include",
+                "/usr/local/opt/icu4c/include",
+                "/opt/homebrew/include",
+                "/usr/local/include",
+                "/usr/include"
+            });
+            fs::path icuInclude;
+            for (const auto& candidate : icuIncludes) {
+                if (fs::exists(candidate / "unicode/ucal.h")) {
+                    icuInclude = candidate;
+                    break;
+                }
+            }
+            if (icuInclude.empty()) {
+                throw std::runtime_error("Lib.Dates requires ICU development headers (unicode/ucal.h)");
+            }
+            std::string icuLibs = captureCommandOutput("pkg-config --libs icu-i18n 2>/dev/null");
+            for (const auto& directory : pathsFromFlags(icuLibs, "-L")) {
+                appendLibraryDirectory(extraFlags, directory);
+            }
+            appendLibraryDirectory(extraFlags, icuInclude.parent_path() / "lib");
+            extraFlags += " -I" + shellQuote(icuInclude.string());
+            appendSharedLibrary(extraFlags, "icui18n");
+            appendSharedLibrary(extraFlags, "icuuc");
+#if defined(__APPLE__)
+            requiredSharedLibraries.push_back({"libicui18n"});
+            requiredSharedLibraries.push_back({"libicuuc"});
+#endif
         }
         if (cppCode.find("o_db_connect") != std::string::npos) {
             fs::path sqliteHeader = findExistingPath({

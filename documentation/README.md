@@ -15,7 +15,7 @@ promise of future compatibility.
 3. [Compiler and execution](compiler.md): building, CLI options, imports,
    entry points, generated C++, and diagnostics.
 4. [Standard library](standard-library.md): JSON, environment config, regex,
-   HTTP, files, math, database, and the built-in `Date` type.
+   HTTP, files, math, database, time-zone-aware dates, and the built-in `Date` type.
 
 The original design notes are in [LANGUAGE_SPECIFICATION.md](../LANGUAGE_SPECIFICATION.md).
 The [project README](../README.md) contains the quick start. Compiler

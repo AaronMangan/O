@@ -1,0 +1,113 @@
+/*
+ * O Standard Date and Time Library
+ *
+ * Usage: use Lib.Dates;
+ */
+
+namespace Lib.Dates;
+
+class DateTime {
+    private integer epoch = 0;
+    private string zone = "UTC";
+
+    function constructor(string value, string timezone = "UTC") {
+        this.epoch = o_dates_parse(value, timezone);
+        this.zone = timezone;
+    }
+
+    method integer timestamp() {
+        return this.epoch;
+    }
+
+    method string timezone() {
+        return this.zone;
+    }
+
+    method self setTimestamp(integer timestamp) {
+        this.epoch = o_dates_validate(timestamp, this.zone);
+        return this;
+    }
+
+    method self setTimezone(string timezone) {
+        o_dates_validate(this.epoch, timezone);
+        this.zone = timezone;
+        return this;
+    }
+
+    method string format(string pattern = "%FT%T%z") {
+        return o_dates_format(this.epoch, this.zone, pattern);
+    }
+
+    method string toString() {
+        return this.format();
+    }
+
+    method integer year() { return o_dates_component(this.epoch, this.zone, "year"); }
+    method integer month() { return o_dates_component(this.epoch, this.zone, "month"); }
+    method integer day() { return o_dates_component(this.epoch, this.zone, "day"); }
+    method integer hour() { return o_dates_component(this.epoch, this.zone, "hour"); }
+    method integer minute() { return o_dates_component(this.epoch, this.zone, "minute"); }
+    method integer second() { return o_dates_component(this.epoch, this.zone, "second"); }
+    method integer weekday() { return o_dates_component(this.epoch, this.zone, "weekday"); }
+    method integer dayOfYear() { return o_dates_component(this.epoch, this.zone, "dayOfYear"); }
+    method integer daysInMonth() { return o_dates_component(this.epoch, this.zone, "daysInMonth"); }
+    method boolean isLeapYear() { return o_dates_leap(this.year()); }
+
+    method self addSeconds(integer amount) {
+        this.epoch = o_dates_add(this.epoch, this.zone, amount, "seconds");
+        return this;
+    }
+    method self addMinutes(integer amount) {
+        this.epoch = o_dates_add(this.epoch, this.zone, amount, "minutes");
+        return this;
+    }
+    method self addHours(integer amount) {
+        this.epoch = o_dates_add(this.epoch, this.zone, amount, "hours");
+        return this;
+    }
+    method self addDays(integer amount) {
+        this.epoch = o_dates_add(this.epoch, this.zone, amount, "days");
+        return this;
+    }
+    method self addMonths(integer amount) {
+        this.epoch = o_dates_add(this.epoch, this.zone, amount, "months");
+        return this;
+    }
+    method self addYears(integer amount) {
+        this.epoch = o_dates_add(this.epoch, this.zone, amount, "years");
+        return this;
+    }
+
+    method integer differenceSeconds(DateTime other) {
+        if (other is null) throw "Cannot compare a null date";
+        return this.epoch - other.timestamp();
+    }
+
+    method integer differenceMinutes(DateTime other) {
+        return this.differenceSeconds(other) / 60;
+    }
+
+    method integer differenceHours(DateTime other) {
+        return this.differenceSeconds(other) / 3600;
+    }
+
+    method integer differenceDays(DateTime other) {
+        return this.differenceSeconds(other) / 86400;
+    }
+
+    method integer compare(DateTime other) {
+        if (other is null) throw "Cannot compare a null date";
+        if (this.epoch < other.timestamp()) return -1;
+        if (this.epoch > other.timestamp()) return 1;
+        return 0;
+    }
+}
+
+function dateFromTimestamp(integer timestamp, string timezone = "UTC") : DateTime {
+    DateTime result = new DateTime("1970-01-01T00:00:00Z", timezone);
+    return result.setTimestamp(timestamp);
+}
+
+function dateNow(string timezone = "UTC") : DateTime {
+    return dateFromTimestamp(o_dates_now(), timezone);
+}
